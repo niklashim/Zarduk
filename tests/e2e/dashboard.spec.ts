@@ -1,0 +1,157 @@
+import { expect, test } from "@playwright/test";
+
+test("the single-task API still prepares persistent review tasks without execution", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(480000);
+  const connection = await (await request.get("/api/opencode")).json();
+  test.skip(
+    connection.managerModel !== "local" &&
+      !connection.managerLocalFallback &&
+      connection.managerCooldown?.until > Date.now(),
+    "Free manager quota exhausted and local fallback disabled",
+  );
+  const owned: string[] = [];
+  try {
+    await page.goto("/");
+    const state = await (await request.get("/api/state")).json();
+    const room = state.organization.departments.find(
+      (d: { id: string }) => d.id === "studio",
+    );
+    await page
+      .getByRole("combobox", { name: "Selected department", exact: true })
+      .selectOption(room.id);
+    await page
+      .getByRole("navigation")
+      .getByRole("button", { name: "Tasks", exact: true })
+      .click();
+    for (const [mode, prompt] of [
+      ["local", "Review a short description for clarity"],
+      ["codex", "Investigate a complex multi-file bug; propose a scoped fix"],
+    ]) {
+      const text = `Browser preparation check ${Date.now()}: ${prompt}. Plan only; execution requires separate approval.`;
+      const response = await request.post("/api/studio/requests", {
+        data: {
+          requestId: crypto.randomUUID(),
+          prompt: text,
+          executionMode: mode,
+          projectId: room.projectId,
+          departmentId: room.id,
+        },
+      });
+      expect(response.status()).toBe(202);
+      const t = await response.json();
+      owned.push(t.id);
+      await expect(page.locator(`[data-run-id="${t.id}"]`)).toBeVisible();
+      await expect
+        .poll(
+          async () =>
+            (await (await request.get(`/api/tasks/${t.id}`)).json()).state,
+          { timeout: 220000 },
+        )
+        .toBe("awaiting_approval");
+      const ready = await (await request.get(`/api/tasks/${t.id}`)).json();
+      expect(ready.intake.plan.steps.length).toBeGreaterThan(0);
+      expect(ready.startedAt).toBeNull();
+      expect(ready.provider).toBe(mode === "codex" ? "cloud" : "local");
+    }
+  } finally {
+    for (const id of owned) {
+      const t = await (await request.get(`/api/tasks/${id}`)).json();
+      if (t.state === "awaiting_approval")
+        await request.post(`/api/tasks/${id}/reject`, {
+          data: { reject: true },
+        });
+      else if (t.state === "draft")
+        await request.post(`/api/tasks/${id}/cancel`, { data: {} });
+    }
+    if (owned.length)
+      await request.post("/api/tasks/history/clear", {
+        data: { taskIds: owned },
+      });
+  }
+});
+
+test("dashboard connects to real backend, task editor is accessible, and navigation survives refresh", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "New task", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Studio activity")).toBeVisible();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Tasks", exact: true })
+    .click();
+  await page.getByRole("button", { name: "New task", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Create a task" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Task title")).toBeFocused();
+  await dialog.getByLabel("Task title").fill("Browser task draft");
+  await dialog
+    .getByLabel("Instructions")
+    .fill("Draft only; this test does not start an inference run.");
+  await expect(
+    dialog.getByRole("button", { name: "Queue task" }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  for (const name of ["Agents", "Tasks", "Logs", "Connectors"]) {
+    await page
+      .getByRole("navigation")
+      .getByRole("button", { name, exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name, exact: true, level: 1 }),
+    ).toBeVisible();
+  }
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Zarduk", exact: true }),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+for (const size of [
+  { width: 1440, height: 1000 },
+  { width: 1024, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`responsive layout ${size.width}px`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", { name: "New task", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Studio activity")).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      )
+      .toBe(true);
+    if (size.width < 650) {
+      const chat = await page
+        .getByRole("heading", { name: "New task", exact: true })
+        .boundingBox();
+      const input = await page
+        .getByRole("textbox", { name: "What should the team work on?" })
+        .boundingBox();
+      expect(input!.y - chat!.y).toBeLessThan(650);
+      await expect(
+        page
+          .getByRole("navigation")
+          .getByRole("button", { name: "Tasks", exact: true }),
+      ).toBeVisible();
+    }
+    await page.screenshot({
+      path: `test-results/dashboard-${size.width}.png`,
+      fullPage: true,
+    });
+  });
+}

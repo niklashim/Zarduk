@@ -1,0 +1,7 @@
+# Preserve the exact user-supplied authoritative roadmap and its SHA-256.
+docs/v3/implementation-backlog.source.md
+# Playwright owns this machine-generated run metadata.
+docs/v3/evidence/**/browser/.last-run.json
+
+# Historical game setup is archived verbatim, not active source.
+docs/legacy/godot/

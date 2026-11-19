@@ -1,0 +1,514 @@
+import { expect, it, vi } from "vitest";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { config } from "../apps/server/src/config.js";
+import { createApp } from "../apps/server/src/app.js";
+import { Store } from "../apps/server/src/store.js";
+import { TaskManager } from "../apps/server/src/tasks.js";
+import type { ExecutionMode, Task } from "../packages/shared/src/types.js";
+
+const outline = ["Create the shader", "Verify the shader"];
+const assign = (
+  title: string,
+  agentId: string,
+  stage: number,
+  prompt: string,
+) => ({
+  action: "assign",
+  summary: `Assign ${title} to ${agentId}.`,
+  ...(stage === 0 ? { outline } : {}),
+  task: { title, agentId, stage, prompt, provider: "local" },
+});
+const first = assign(
+  "Create boss shader",
+  "studio_engineer",
+  0,
+  "Create the boss shader.",
+);
+const check = assign(
+  "Verify boss shader",
+  "studio_reviewer",
+  1,
+  "Independently verify the shader.",
+);
+const ready = {
+  action: "ready",
+  summary: "The shader and its follow-up verification completed.",
+};
+
+async function fixture(
+  test: (options: {
+    store: Store;
+    post: (endpoint: string, body: unknown) => Promise<Response>;
+    submit: (mode?: ExecutionMode) => Promise<Task>;
+    nextDecision: (decision: unknown, report?: string) => void;
+    reviewInputs: string[];
+    workerPrompts: string[];
+  }) => Promise<void>,
+) {
+  const old = { ...config };
+  const dir = await realpath(
+    await mkdtemp(path.join(os.tmpdir(), "zarduk-epics-")),
+  );
+  const store = new Store(path.join(dir, "studio.sqlite"));
+  Object.assign(config, {
+    executionBackend: "opencode-v2",
+    legacyGodot: false,
+    projects: [{ id: "workspace", name: "Fixture", path: dir }],
+    bridgeTokenFile: path.join(dir, "token"),
+    workerUrl: "http://127.0.0.1:4345",
+    ollamaUrl: "http://127.0.0.1:4346",
+    ollamaModel: "fixture",
+    opencodeModel: "fixture",
+  });
+  await writeFile(config.bridgeTokenFile, "fixture-only-token");
+  const decisions: unknown[] = [];
+  const reports: string[] = [];
+  const reviewInputs: string[] = [];
+  const workerPrompts: string[] = [];
+  const stream = (rows: unknown[]) =>
+    new Response(rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+  const nativeFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
+    if (url.startsWith(config.ollamaUrl)) {
+      if (url.endsWith("/api/tags") || url.endsWith("/api/ps"))
+        return Response.json({ models: [{ name: "fixture" }] });
+      if (url.endsWith("/api/show"))
+        return Response.json({ capabilities: ["tools"] });
+      const request = JSON.parse(String(options?.body));
+      const isReview = !!request.format?.properties?.action;
+      if (isReview) reviewInputs.push(request.messages[1].content);
+      const content = isReview
+        ? decisions.shift()
+        : {
+            summary: "Prepare the assigned work.",
+            steps: ["Inspect the shader files"],
+            validation: ["Report evidence for acceptance"],
+          };
+      return stream([
+        {
+          done: true,
+          done_reason: "stop",
+          message: { content: JSON.stringify(content) },
+        },
+      ]);
+    }
+    if (url.startsWith(config.workerUrl)) {
+      if (url.endsWith("/reset")) return Response.json({ stopped: true });
+      if (url.endsWith("/connections"))
+        return Response.json({
+          connected: true,
+          models: [
+            {
+              providerID: "openai",
+              id: "gpt-6.2-sol",
+              enabled: true,
+              tools: true,
+            },
+          ],
+        });
+      if (url.endsWith("/health")) return Response.json({ status: "online" });
+      const request = JSON.parse(String(options?.body));
+      if (url.endsWith("/manager")) {
+        reviewInputs.push(request.messages[1].content);
+        return Response.json({
+          text: JSON.stringify(decisions.shift()),
+          model: request.approvedManagerModel || "opencode/free-fixture",
+          inference: "cloud",
+        });
+      }
+      if (url.endsWith("/runs")) {
+        workerPrompts.push(request.prompt);
+        const event = (data: unknown) => ({
+          type: "output",
+          stream: "stdout",
+          text: JSON.stringify(data) + "\n",
+        });
+        return stream([
+          { type: "started", sessionID: "fixture" },
+          event({
+            type: "text",
+            part: { type: "tool", text: "Raw tool status" },
+          }),
+          event({
+            type: "text",
+            part: { type: "text", key: "report", text: "Partial response" },
+          }),
+          event({
+            type: "text",
+            part: { type: "text", key: "report", text: reports.shift() },
+          }),
+          event({ type: "step_finish", part: { reason: "stop" } }),
+          { type: "exit", code: 0 },
+        ]);
+      }
+      return Response.json({ stopped: true });
+    }
+    return nativeFetch(url, options);
+  });
+  const manager = new TaskManager(store);
+  const { app, close } = createApp(store, manager);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.on("listening", resolve));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const post = (endpoint: string, body: unknown) =>
+    fetch(url + endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const request = {
+    requestId: crypto.randomUUID(),
+    projectId: "workspace",
+    departmentId: "studio",
+    executionMode: "local",
+    prompt: "Create and verify a shader for the boss level.",
+    epic: true,
+  };
+  try {
+    await test({
+      store,
+      post,
+      workerPrompts,
+      reviewInputs,
+      nextDecision: (decision, report) => {
+        decisions.push(decision);
+        if (report) reports.push(report);
+      },
+      submit: async (mode = "local") => {
+        const response = await post("/studio/requests", {
+          ...request,
+          executionMode: mode,
+        });
+        expect(response.status).toBe(202);
+        return response.json();
+      },
+    });
+  } finally {
+    close();
+    await manager.shutdown();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+    vi.unstubAllGlobals();
+    Object.assign(config, old);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+it("returns specialist findings to the manager through QA and a fix before the owner closes the epic", async () => {
+  await fixture(
+    async ({
+      submit,
+      store,
+      post,
+      reviewInputs,
+      workerPrompts,
+      nextDecision,
+    }) => {
+      nextDecision(
+        first,
+        "Created the shield shader. QA should verify it at low light.",
+      );
+      const epic = await submit();
+      expect(epic.epic?.phase).toBe("queued");
+      expect((await submit()).id).toBe(epic.id);
+      const owner = (body: unknown) =>
+        post(`/studio/epics/${epic.id}/decision`, body);
+      expect((await owner({ action: "close" })).status).toBe(409);
+      const run = async (index: number, title: string) => {
+        await vi.waitFor(
+          () => {
+            expect(
+              store.task(epic.id).epic?.phase,
+              store.task(epic.id).epic?.summary,
+            ).not.toBe("blocked");
+            const tasks = store
+              .tasks()
+              .filter((task) => task.epicId === epic.id);
+            expect(tasks).toHaveLength(index + 1);
+            expect(tasks[0]).toMatchObject({
+              title,
+              state: "awaiting_approval",
+            });
+          },
+          { timeout: 4000 },
+        );
+        const task = store.task(store.task(epic.id).epic!.activeTaskId!);
+        expect(task.startedAt).toBeNull();
+        expect(workerPrompts).toHaveLength(index);
+        expect(
+          (
+            await post(`/tasks/${task.id}/approve-plan`, {
+              approvePlan: true,
+              checkpoint: true,
+            })
+          ).status,
+        ).toBe(200);
+        await vi.waitFor(
+          () => expect(store.task(task.id).state).toBe("completed"),
+          { timeout: 4000 },
+        );
+        return store.task(task.id);
+      };
+      nextDecision(check, "QA failed: the shader flashes at low light.");
+      const shader = await run(0, first.task.title);
+      expect(shader.result).toBe(
+        "Created the shield shader. QA should verify it at low light.",
+      );
+      nextDecision(
+        assign(
+          "Fix low-light flash",
+          "studio_engineer",
+          0,
+          "Fix the low-light flash QA found.",
+        ),
+        "Fixed the low-light flash.",
+      );
+      const qa = await run(1, check.task.title);
+      expect(qa.agentInstanceId).toBe("studio_reviewer");
+      expect(reviewInputs[1]).toContain(shader.result);
+      nextDecision(
+        assign(
+          "Verify the fix",
+          "studio_reviewer",
+          1,
+          "Repeat the low-light test.",
+        ),
+        "The low-light test now passes.",
+      );
+      await run(2, "Fix low-light flash");
+      expect(reviewInputs[2]).toContain(qa.result);
+      nextDecision(ready);
+      await run(3, "Verify the fix");
+      await vi.waitFor(
+        () => expect(store.task(epic.id).epic?.phase).toBe("awaiting_owner"),
+        { timeout: 4000 },
+      );
+      expect(store.task(epic.id).state).toBe("draft");
+      expect(
+        store.events(0, epic.id).filter((e) => e.kind === "epic.handoff"),
+      ).toHaveLength(4);
+      expect(workerPrompts[2]).toContain("Fix the low-light flash QA found.");
+      expect(workerPrompts[2]).toContain("report the outcome");
+      nextDecision(ready);
+      expect(
+        (
+          await owner({
+            action: "feedback",
+            feedback: "Confirm the low-light verification in the summary.",
+          })
+        ).status,
+      ).toBe(200);
+      await vi.waitFor(
+        () => expect(store.task(epic.id).epic?.phase).toBe("awaiting_owner"),
+        { timeout: 4000 },
+      );
+      expect(reviewInputs[5]).toContain("Confirm the low-light verification");
+      expect((await owner({ action: "close" })).status).toBe(200);
+      expect(store.task(epic.id)).toMatchObject({
+        state: "completed",
+        reviewState: "accepted",
+        epic: { phase: "closed" },
+      });
+      expect((await owner({ action: "close" })).status).toBe(200);
+    },
+  );
+}, 20000);
+
+it("requires a fresh Codex approval for specialist reports and rejects stale approvals", async () => {
+  await fixture(async ({ submit, store, post, nextDecision, reviewInputs }) => {
+    const pm = store
+      .records<any>("instance")
+      .find((agent) => agent.id === "studio_manager");
+    store.saveRecord("instance", { ...pm, managerCodex: true });
+    store.saveSetting("codex:enabled", true);
+    store.saveSetting("scheduler:policy", {
+      concurrency: 1,
+      localMemoryBudgetBytes: 8 * 1024 ** 3,
+      cloudTaskLimit: 1,
+    });
+    nextDecision(
+      { ...first, outline: [outline[0]] },
+      "Specialist findings for the next review.",
+    );
+    const epic = await submit();
+    expect(epic).toMatchObject({
+      state: "awaiting_approval",
+      epic: { reviewTurn: 1 },
+    });
+    expect(reviewInputs).toHaveLength(0);
+    const approve = (reviewTurn: number) =>
+      post(`/tasks/${epic.id}/approve-manager`, {
+        approveManagerCodex: true,
+        model: "openai/gpt-6.2-sol",
+        reviewTurn,
+      });
+    expect((await approve(1)).status).toBe(200);
+    await vi.waitFor(
+      () => {
+        expect(
+          store.task(epic.id).epic?.phase,
+          store.task(epic.id).epic?.summary,
+        ).not.toBe("blocked");
+        const child = store.task(epic.id).epic?.activeTaskId;
+        expect(child && store.task(child).state).toBe("awaiting_approval");
+      },
+      { timeout: 4000 },
+    );
+    const child = store.task(epic.id).epic!.activeTaskId!;
+    expect(
+      (
+        await post(`/tasks/${child}/approve-plan`, {
+          approvePlan: true,
+          checkpoint: true,
+        })
+      ).status,
+    ).toBe(200);
+    await vi.waitFor(
+      () =>
+        expect(store.task(epic.id)).toMatchObject({
+          state: "awaiting_approval",
+          epic: { reviewTurn: 2 },
+        }),
+      { timeout: 4000 },
+    );
+    expect((await approve(1)).status).toBe(409);
+    expect(reviewInputs).toHaveLength(1);
+    nextDecision(ready);
+    expect((await approve(2)).status).toBe(200);
+    await vi.waitFor(
+      () => expect(store.task(epic.id).epic?.phase).toBe("awaiting_owner"),
+      { timeout: 4000 },
+    );
+    expect(reviewInputs[1]).toContain(
+      "Specialist findings for the next review.",
+    );
+  });
+}, 12000);
+
+it("automatically approves routine Codex reviews and specialist runs in the selected room", async () => {
+  await fixture(
+    async ({
+      submit,
+      store,
+      post,
+      nextDecision,
+      reviewInputs,
+      workerPrompts,
+    }) => {
+      const agents = store.records<any>("instance");
+      const pm = agents.find((agent) => agent.id === "studio_manager");
+      const engineer = agents.find((agent) => agent.id === "studio_engineer");
+      store.saveRecord("instance", { ...pm, managerCodex: true });
+      store.saveRecord("instance", {
+        ...engineer,
+        permissions: {
+          ...engineer.permissions,
+          workspace: "edit",
+          tools: "project",
+        },
+      });
+      store.saveSetting("codex:enabled", true);
+      store.saveSetting("scheduler:policy", {
+        concurrency: 1,
+        localMemoryBudgetBytes: 8 * 1024 ** 3,
+        cloudTaskLimit: 1,
+      });
+      const standalone = async (
+        departmentId: string,
+        agentInstanceId: string,
+        prompt: string,
+      ) => {
+        const response = await post("/org/tasks", {
+          projectId: "workspace",
+          departmentId,
+          agentInstanceId,
+          title: prompt,
+          prompt,
+          provider: "cloud",
+        });
+        expect(response.status).toBe(201);
+        return (await response.json()) as Task;
+      };
+      const highRisk = await standalone(
+        "studio",
+        "studio_engineer",
+        "Delete project files",
+      );
+      const otherRoom = await standalone(
+        "infra",
+        "infra_devops",
+        "Review project documentation",
+      );
+      const epic = await submit("auto");
+      expect(epic).toMatchObject({
+        state: "awaiting_approval",
+        approvalType: "manager",
+      });
+      expect(reviewInputs).toHaveLength(0);
+
+      const policy = (enabled: boolean, projectId = "workspace") =>
+        post("/studio/auto-approval", {
+          enabled,
+          projectId,
+          departmentId: "studio",
+        });
+      expect((await policy(true, "wrong-workspace")).status).toBe(409);
+      nextDecision(first, "Shader generated and ready to verify.");
+      nextDecision(
+        { ...check, task: { ...check.task, provider: "cloud" } },
+        "Shader verification passed.",
+      );
+      nextDecision(ready);
+      const response = await policy(true);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        autoApprovalScopes: [
+          { departmentId: "studio", projectId: "workspace" },
+        ],
+      });
+      await vi.waitFor(
+        () => {
+          expect(
+            store.task(epic.id).epic?.phase,
+            store.task(epic.id).epic?.summary,
+          ).toBe("awaiting_owner");
+        },
+        { timeout: 8000 },
+      );
+      const subtasks = store
+        .tasks()
+        .filter((task) => task.epicId === epic.id)
+        .reverse();
+      expect(subtasks).toMatchObject([
+        {
+          state: "completed",
+          approvalDecision: "approved_risk",
+          checkpoint: true,
+        },
+        {
+          state: "completed",
+          approvalDecision: "approved_execution",
+          checkpoint: false,
+          model: "openai/gpt-6.2-sol",
+        },
+      ]);
+      expect(reviewInputs).toHaveLength(3);
+      expect(workerPrompts).toHaveLength(2);
+      expect(store.task(epic.id).state).toBe("draft");
+      for (const task of [highRisk, otherRoom])
+        expect(store.task(task.id).state).toBe("awaiting_approval");
+
+      expect((await policy(false)).status).toBe(200);
+      const pending = await standalone(
+        "studio",
+        "studio_reviewer",
+        "Review README",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect(store.task(pending.id).state).toBe("awaiting_approval");
+      expect(workerPrompts).toHaveLength(2);
+    },
+  );
+}, 15000);

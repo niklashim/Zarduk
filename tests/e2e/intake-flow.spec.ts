@@ -1,0 +1,280 @@
+import { expect, test } from "@playwright/test";
+test("Studio submission stays visible through routing, specialist preparation, reload and explicit approval", async ({
+  page,
+  request,
+}) => {
+  const before = await (await request.get("/api/state")).json();
+  let task: any;
+  let approvals = 0;
+  await page.route("**/api/state", (route) =>
+    route.fulfill({
+      json: {
+        ...before,
+        managerActivity: null,
+        tasks: task ? [task, ...before.tasks] : before.tasks,
+      },
+    }),
+  );
+  await page.route("**/api/tasks/intake_ui_fixture/events", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.route("**/api/studio/requests", (route) => {
+    const input = route.request().postDataJSON();
+    task = {
+      ...before.tasks[0],
+      id: "intake_ui_fixture",
+      title: input.prompt,
+      prompt: input.prompt,
+      projectId: input.projectId,
+      departmentId: input.departmentId,
+      executionMode: input.executionMode,
+      state: "draft",
+      model: "Pending assignment",
+      provider: "cloud",
+      agentInstanceId: "studio_manager",
+      assignment: undefined,
+      startedAt: null,
+      finishedAt: null,
+      error: null,
+      intake: {
+        requestId: input.requestId,
+        fingerprint: "fixture",
+        originalPrompt: input.prompt,
+        phase: "queued",
+      },
+    };
+    return route.fulfill({ status: 202, json: task });
+  });
+  await page.route("**/api/codex", (route) =>
+    route.fulfill({
+      json: {
+        adapter: "opencode",
+        enabled: true,
+        host: {
+          executionAvailable: true,
+          authentication: { status: "authenticated" },
+        },
+      },
+    }),
+  );
+  await page.route(
+    "**/api/tasks/intake_ui_fixture/approve-execution",
+    (route) => {
+      approvals++;
+      expect(route.request().postDataJSON()).toEqual({
+        approveCloudExecution: true,
+        checkpoint: true,
+      });
+      task = {
+        ...task,
+        state: "queued",
+        approvalDecision: "approved_execution",
+      };
+      return route.fulfill({ json: task });
+    },
+  );
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "What should the team work on?" })
+    .fill("Prepare a focused UI improvement");
+  await page.getByRole("button", { name: "Submit task", exact: true }).click();
+  await expect(page.locator('[data-run-id="intake_ui_fixture"]')).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Specialist execution plan" }),
+  ).toContainText("Waiting for Project Manager");
+  expect(approvals).toBe(0);
+  task = {
+    ...task,
+    agentInstanceId: "studio_engineer",
+    assignment: {
+      instanceName: "Senior Developer",
+      instanceId: "studio_engineer",
+      readOnly: false,
+      permissions: {
+        tools: "project",
+        workspace: "edit",
+        projectIds: ["workspace"],
+        sensitive: [],
+      },
+    },
+    model: "Codex · approval required",
+    intake: { ...task.intake, phase: "preparing" },
+  };
+  await page.reload();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Tasks", exact: true })
+    .click();
+  await page.locator('[data-run-id="intake_ui_fixture"] .run-item').click();
+  await expect(
+    page.getByRole("region", { name: "Specialist execution plan" }),
+  ).toContainText("preparing a plan locally");
+  expect(approvals).toBe(0);
+  task = {
+    ...task,
+    state: "awaiting_approval",
+    approvalType: "cloud",
+    intake: {
+      ...task.intake,
+      phase: "awaiting_review",
+      preparationModel: "ollama/fixture",
+      plan: {
+        summary: "Improve the requested UI",
+        steps: ["Inspect the existing panel", "Apply a small layout fix"],
+        validation: ["Check the affected layout"],
+      },
+    },
+  };
+  await page.reload();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Tasks", exact: true })
+    .click();
+  await page.locator('[data-run-id="intake_ui_fixture"] .run-item').click();
+  const plan = page.getByRole("region", { name: "Specialist execution plan" });
+  await expect(plan).toContainText("Apply a small layout fix");
+  await expect(plan).toContainText("Check the affected layout");
+  expect(approvals).toBe(0);
+  await page
+    .getByRole("button", {
+      name: "Approve Codex project tools & checkpoint",
+      exact: true,
+    })
+    .click();
+  await expect.poll(() => approvals).toBe(1);
+  expect((await (await request.get("/api/state")).json()).tasks).toEqual(
+    before.tasks,
+  );
+});
+
+test("a real saved specialist plan is visible in Tasks and World without starting execution", async ({
+  page,
+  request,
+}) => {
+  const before = await (await request.get("/api/state")).json();
+  const task = before.tasks.find(
+    (t: any) =>
+      t.state === "awaiting_approval" &&
+      t.intake?.plan &&
+      !before.clearedTaskIds.includes(t.id) &&
+      before.organization.instances.some(
+        (a: any) => a.id === t.agentInstanceId && a.enabled && !a.removedAt,
+      ),
+  );
+  test.skip(!task, "Requires a real saved plan awaiting owner review");
+  await page.goto("/");
+  await page
+    .getByRole("combobox", { name: "Selected department", exact: true })
+    .selectOption(task.departmentId);
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Tasks", exact: true })
+    .click();
+  await page.locator(`[data-run-id="${task.id}"] .run-item`).click();
+  const plan = page.getByRole("region", { name: "Specialist execution plan" });
+  await expect(plan).toContainText(task.intake.plan.summary);
+  await expect(plan).toContainText(task.intake.preparationModel);
+  await page.reload();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Studio World", exact: true })
+    .click();
+  await page
+    .getByRole("button", {
+      name: `Inspect ${task.agentInstanceId}`,
+      exact: true,
+    })
+    .click();
+  await expect(plan).toContainText(task.intake.plan.summary);
+  await expect(
+    page.getByRole("complementary", {
+      name: "Studio World inspector",
+      exact: true,
+    }),
+  ).toContainText("Approval");
+  expect(await (await request.get(`/api/tasks/${task.id}`)).json()).toEqual(
+    task,
+  );
+});
+
+test("Codex manager approval discloses what is sent and has a separate control", async ({
+  page,
+  request,
+}) => {
+  const snapshot = await (await request.get("/api/state")).json();
+  const room = snapshot.organization.departments.find(
+    (d: any) => d.id === "studio",
+  );
+  const task = {
+    ...snapshot.tasks[0],
+    id: "manager_approval_ui_fixture",
+    title: "Select a specialist for a scope review",
+    prompt: "Select a specialist for a scope review",
+    projectId: room.projectId,
+    departmentId: room.id,
+    provider: "local",
+    agentId: "dev_manager",
+    agentInstanceId: "studio_manager",
+    state: "awaiting_approval",
+    approvalType: "manager",
+    assignment: undefined,
+    startedAt: null,
+    intake: {
+      phase: "queued",
+      originalPrompt: "Select a specialist for a scope review",
+    },
+  };
+  await page.route("**/api/state", (route) =>
+    route.fulfill({ json: { ...snapshot, tasks: [task, ...snapshot.tasks] } }),
+  );
+  await page.route("**/api/tasks/manager_approval_ui_fixture/events", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.route("**/api/codex", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        adapter: "opencode",
+        host: { executionAvailable: true },
+        subscriptionModel: "openai/gpt-6.2-sol",
+      },
+    }),
+  );
+  let approvals = 0;
+  await page.route(
+    "**/api/tasks/manager_approval_ui_fixture/approve-manager",
+    (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        model: "openai/gpt-6.2-sol",
+        approveManagerCodex: true,
+      });
+      approvals++;
+      return route.fulfill({ json: task });
+    },
+  );
+  await page.goto("/");
+  await page
+    .getByRole("combobox", { name: "Selected department", exact: true })
+    .selectOption(room.id);
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Tasks", exact: true })
+    .click();
+  await page
+    .locator('[data-run-id="manager_approval_ui_fixture"] .run-item')
+    .click();
+  await expect(
+    page.getByText(
+      "Routing sends this request and saved room agent profiles to Codex.",
+      { exact: false },
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /approve.*(plan|checkpoint|run)/i }),
+  ).toHaveCount(0);
+  expect(approvals).toBe(0);
+  await page
+    .getByRole("button", { name: "Approve Codex routing · openai/gpt-6.2-sol" })
+    .click();
+  await expect.poll(() => approvals).toBe(1);
+});

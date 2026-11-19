@@ -1,0 +1,537 @@
+import { randomUUID } from "node:crypto";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { expect, it, vi } from "vitest";
+import { config } from "../apps/server/src/config.js";
+import { createApp } from "../apps/server/src/app.js";
+import { Store } from "../apps/server/src/store.js";
+import { TaskManager } from "../apps/server/src/tasks.js";
+import { assignment, organization } from "../apps/server/src/organization.js";
+import type { ConversationPost } from "../packages/shared/src/conversations.js";
+import type { Task } from "../packages/shared/src/types.js";
+
+it("keeps epic answers and room messages scoped, dispatches mentions, and hands UX changes to QA with screenshot evidence", async () => {
+  const previous = { ...config };
+  const dir = await realpath(
+    await mkdtemp(path.join(os.tmpdir(), "zarduk-conversations-")),
+  );
+  const workspace = path.join(dir, "workspace");
+  await mkdir(workspace);
+  const store = new Store(path.join(dir, "studio.sqlite"));
+  Object.assign(config, {
+    executionBackend: "opencode-v2",
+    legacyGodot: false,
+    projects: [{ id: "workspace", name: "Fixture", path: workspace }],
+    bridgeTokenFile: path.join(dir, "token"),
+    workerUrl: "http://127.0.0.1:4391",
+    ollamaUrl: "http://127.0.0.1:4392",
+    ollamaModel: "fixture",
+    opencodeModel: "fixture",
+  });
+  await writeFile(config.bridgeTokenFile, "fixture-token");
+  const nativeFetch = globalThis.fetch;
+  const managerContexts: string[] = [];
+  const managerModels: (string | undefined)[] = [];
+  const executed: string[] = [];
+  const hostedReview = "Hosted evidence collection";
+  let finishHostedRun: (() => void) | undefined;
+  vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
+    if (url.startsWith(config.ollamaUrl)) {
+      if (url.endsWith("/api/tags") || url.endsWith("/api/ps"))
+        return Response.json({ models: [{ name: "fixture" }] });
+      if (url.endsWith("/api/show"))
+        return Response.json({ capabilities: ["tools"] });
+      const { format } = JSON.parse(String(options?.body));
+      if (format && !format.properties?.assignment) {
+        return Response.json({
+          done: true,
+          message: {
+            content: JSON.stringify({
+              summary: "Ready for review",
+              steps: ["Inspect affected files"],
+              validation: ["Check the result"],
+            }),
+          },
+        });
+      }
+      return Response.json({
+        done: true,
+        message: {
+          content: JSON.stringify({
+            reply: "Ollama replied about the epic.",
+            assignment: null,
+          }),
+        },
+      });
+    }
+    if (url === config.workerUrl + "/connections")
+      return Response.json({
+        connected: true,
+        models: [
+          {
+            providerID: "openai",
+            id: "gpt-6.2-sol",
+            enabled: true,
+            tools: true,
+          },
+        ],
+      });
+    if (url === config.workerUrl + "/manager") {
+      const { messages, approvedManagerModel } = JSON.parse(
+        String(options?.body),
+      );
+      managerContexts.push(messages[1].content);
+      managerModels.push(approvedManagerModel);
+      const context = JSON.parse(messages[1].content);
+      const delegate =
+        context.question === "Great, task him with that and have him start.";
+      const invalidDelegate =
+        context.question === "Assign that task outside the room.";
+      return Response.json({
+        model: approvedManagerModel || "opencode/free-fixture",
+        text: JSON.stringify({
+          reply: approvedManagerModel
+            ? "Codex replied after the specialist finished."
+            : messages[1].content.includes(hostedReview)
+              ? "The hosted evidence collector is still working."
+              : "The implementation run finished. QA is still pending.",
+          assignment:
+            delegate || invalidDelegate
+              ? {
+                  title: "Verify the main screen layout",
+                  agentId: invalidDelegate
+                    ? "infra_manager"
+                    : "studio_reviewer",
+                  prompt:
+                    "Review keyboard focus and the main screen layout. Report discrepancies.",
+                  epic: delegate
+                    ? { id: context.availableEpics[0].id, stage: 1 }
+                    : null,
+                }
+              : null,
+        }),
+      });
+    }
+    if (url === config.workerUrl + "/runs") {
+      const { prompt } = JSON.parse(String(options?.body));
+      executed.push(prompt);
+      if (prompt === hostedReview) {
+        const encoder = new TextEncoder();
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              const emit = (row: unknown) =>
+                controller.enqueue(encoder.encode(JSON.stringify(row) + "\n"));
+              emit({ type: "started", sessionID: "hosted-fixture" });
+              finishHostedRun = () => {
+                finishHostedRun = undefined;
+                emit({
+                  type: "output",
+                  stream: "stdout",
+                  text: '{"type":"step_finish","part":{"reason":"stop"}}\n',
+                });
+                emit({ type: "exit", code: 0 });
+                controller.close();
+              };
+            },
+          }),
+        );
+      }
+      const event = (body: unknown) => ({
+        type: "output",
+        stream: "stdout",
+        text: JSON.stringify(body) + "\n",
+      });
+      return new Response(
+        [
+          { type: "started", sessionID: "chat-fixture" },
+          event({
+            type: "text",
+            part: {
+              type: "text",
+              text: "QA checked the result and recorded evidence.",
+            },
+          }),
+          event({ type: "step_finish", part: { reason: "stop" } }),
+          { type: "exit", code: 0 },
+        ]
+          .map((row) => JSON.stringify(row))
+          .join("\n") + "\n",
+      );
+    }
+    if (url === config.workerUrl + "/reset")
+      return Response.json({ stopped: true });
+    if (url === config.workerUrl + "/health")
+      return Response.json({ status: "online" });
+    return nativeFetch(url, options);
+  });
+
+  const manager = new TaskManager(store);
+  const { app, close } = createApp(store, manager);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.on("listening", resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const room = "/api/studio/rooms/studio/chat";
+  const otherRoom = "/api/studio/rooms/infra/chat";
+  const post = (endpoint: string, body: unknown) =>
+    fetch(base + endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const feed = async (endpoint: string): Promise<ConversationPost[]> => {
+    const response = await fetch(base + endpoint);
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const makeTask = (title: string, departmentId = "studio") =>
+    store.create(
+      {
+        projectId: "workspace",
+        departmentId,
+        title,
+        prompt: title,
+        provider: "local",
+        executionMode: "local",
+      },
+      "fixture",
+      "draft",
+    );
+  const complete = (task: Task) => {
+    store.transition(task.id, "queued");
+    store.transition(task.id, "running");
+    return store.transition(task.id, "completed");
+  };
+
+  try {
+    const epic = makeTask("Refresh the main screen");
+    store.patch(epic.id, {
+      epic: {
+        requestId: randomUUID(),
+        phase: "awaiting_owner",
+        outline: ["Implement", "Verify"],
+        managerCodex: false,
+      },
+    });
+    const child = makeTask("Epic-only implementation report");
+    store.patch(child.id, {
+      epicId: epic.id,
+      result: "Updated spacing and focus styles.",
+    });
+    complete(child);
+    const other = makeTask("Unrelated operations work", "infra");
+    const messages = `/api/studio/epics/${epic.id}/messages`;
+    const question = { id: randomUUID(), content: "What is the status?" };
+    expect((await post(messages, question)).status).toBe(202);
+    expect((await post(messages, question)).status).toBe(202);
+    await vi.waitFor(async () => {
+      const thread = await feed(messages);
+      expect(thread).toHaveLength(2);
+      expect(thread[1]).toMatchObject({
+        state: "posted",
+        author: "Project Manager",
+        content: "The implementation run finished. QA is still pending.",
+        model: "opencode/free-fixture",
+      });
+    });
+    expect(managerContexts).toHaveLength(1);
+    expect(managerContexts[0]).toContain(child.title);
+    expect(managerContexts[0]).not.toContain(other.title);
+    expect(store.task(epic.id).epic?.phase).toBe("awaiting_owner");
+    expect(await feed(room)).toEqual([]);
+
+    const invalid = await post(room, {
+      projectId: "workspace",
+      id: randomUUID(),
+      content: "Check the layout",
+      mentions: ["infra_manager"],
+    });
+    expect(invalid.status).toBe(403);
+    const mention = {
+      projectId: "workspace",
+      id: randomUUID(),
+      content: "Check keyboard focus",
+      executionMode: "local",
+      mentions: ["studio_reviewer"],
+    };
+    expect((await post(room, mention)).status).toBe(202);
+    expect((await post(room, mention)).status).toBe(202);
+    await vi.waitFor(async () => {
+      const posts = await feed(room);
+      expect(
+        posts.some(
+          (item) =>
+            item.author === "Reviewer" &&
+            item.content.includes("QA checked the result"),
+        ),
+      ).toBe(true);
+    });
+    expect(executed).toEqual(["Check keyboard focus"]);
+    expect(await feed(otherRoom)).toEqual([]);
+
+    const cloud = {
+      projectId: "workspace",
+      id: randomUUID(),
+      content: "Review the mobile layout",
+      executionMode: "codex",
+      mentions: ["studio_engineer"],
+    };
+    expect((await post(room, cloud)).status).toBe(202);
+    await vi.waitFor(
+      () => {
+        expect(
+          store.tasks().find((task) => task.title === cloud.content),
+        ).toMatchObject({
+          agentInstanceId: "studio_engineer",
+          state: "awaiting_approval",
+          approvalType: "cloud",
+        });
+      },
+      { timeout: 4000 },
+    );
+    expect(executed).toHaveLength(1);
+
+    const engineer = organization(store).instances.find(
+      (agent) => agent.id === "studio_engineer",
+    )!;
+    store.saveRecord("instance", {
+      ...engineer,
+      id: "studio_ux",
+      name: "UX Designer",
+    });
+    const ux = makeTask("Improve the main screen");
+    const folder = path.join(workspace, "artifacts/room-chat", ux.id);
+    await mkdir(folder, { recursive: true });
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XKkQAAAAASUVORK5CYII=",
+      "base64",
+    );
+    await writeFile(path.join(folder, "after.png"), png);
+    await writeFile(path.join(folder, "invalid.png"), "not an image");
+    await symlink(
+      path.join(folder, "after.png"),
+      path.join(folder, "symlink.png"),
+    );
+    store.patch(ux.id, {
+      assignment: await assignment(store, "studio_ux"),
+      changes: [{ kind: "modified", path: "screen.tsx" }],
+      result: "The screen now has a better focus outline.",
+    });
+    complete(ux);
+    await vi.waitFor(
+      async () => {
+        const posts = await feed(room);
+        expect(
+          posts.find((item) => item.replyTo === `report:${ux.id}`),
+        ).toMatchObject({
+          author: "Project Manager",
+          mentions: [{ id: "studio_reviewer", name: "Reviewer" }],
+        });
+        expect(
+          posts.some((item) =>
+            item.content.includes("Finished “Verify Improve the main screen”"),
+          ),
+        ).toBe(true);
+      },
+      { timeout: 4000 },
+    );
+    expect(executed).toHaveLength(2);
+    expect(executed[1]).toContain("screen.tsx");
+    const report = (await feed(room)).find(
+      (item) => item.id === `report:${ux.id}`,
+    )!;
+    expect(report.content).toContain("better focus outline");
+    const image = await fetch(base + report.screenshots![0].url);
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await image.arrayBuffer())).toEqual(png);
+    for (const name of ["invalid.png", "symlink.png", "..%2Fafter.png"])
+      expect(
+        (await fetch(`${base}${room}/screenshots/${ux.id}/${name}`)).status,
+      ).toBe(404);
+    expect(
+      (await fetch(`${base}${otherRoom}/screenshots/${ux.id}/after.png`))
+        .status,
+    ).toBe(404);
+    expect(
+      (await feed(room)).filter((item) => item.id === `qa:${ux.id}`),
+    ).toHaveLength(1);
+
+    store.saveSetting("codex:enabled", true);
+    store.saveSetting("scheduler:policy", { cloudTaskLimit: 1 });
+    const running = store.create(
+      {
+        projectId: "workspace",
+        departmentId: "studio",
+        title: hostedReview,
+        prompt: hostedReview,
+        provider: "cloud",
+        executionTool: "opencode",
+        agentInstanceId: "studio_reviewer",
+      },
+      "openai/fixture",
+      "draft",
+    );
+    store.patch(running.id, {
+      assignment: await assignment(store, "studio_reviewer"),
+      approvalDecision: "approved_execution",
+      approvedAt: new Date().toISOString(),
+      epicId: epic.id,
+    });
+    store.transition(running.id, "queued");
+    manager.pump();
+    await vi.waitFor(() =>
+      expect(store.task(running.id).state).toBe("running"),
+    );
+    const runningCount = store.tasks().length;
+    const checkIn = {
+      projectId: "workspace",
+      id: randomUUID(),
+      mentions: ["studio_reviewer"],
+      content: "@Reviewer, are you stuck again?",
+    };
+    expect((await post(room, checkIn)).status).toBe(202);
+    expect(
+      (await feed(room)).find((item) => item.replyTo === checkIn.id),
+    ).toMatchObject({
+      author: "Reviewer",
+      state: "posted",
+      content: "I’m working on “Hosted evidence collection”.",
+      taskId: running.id,
+    });
+    expect(store.tasks()).toHaveLength(runningCount);
+
+    const roomQuestion = {
+      projectId: "workspace",
+      id: randomUUID(),
+      mentions: ["studio_manager"],
+      content: "How is the evidence collection going?",
+    };
+    const epicQuestion = {
+      id: randomUUID(),
+      content: "What is still running?",
+    };
+    expect((await post(room, roomQuestion)).status).toBe(202);
+    expect((await post(messages, epicQuestion)).status).toBe(202);
+    await vi.waitFor(
+      async () => {
+        for (const [endpoint, id] of [
+          [room, roomQuestion.id],
+          [messages, epicQuestion.id],
+        ]) {
+          expect(
+            (await feed(endpoint)).find((item) => item.replyTo === id),
+          ).toMatchObject({
+            state: "posted",
+            content: "The hosted evidence collector is still working.",
+          });
+        }
+      },
+      { timeout: 4000 },
+    );
+    expect(store.task(running.id).state).toBe("running");
+    const projectManager = organization(store).instances.find(
+      (agent) => agent.id === "studio_manager",
+    )!;
+    store.saveRecord("instance", { ...projectManager, managerCodex: true });
+    const codexQuestion = {
+      ...roomQuestion,
+      id: randomUUID(),
+      content: "Give me the QA findings.",
+    };
+    expect((await post(room, codexQuestion)).status).toBe(202);
+    expect(
+      (await feed(room)).find((item) => item.replyTo === codexQuestion.id),
+    ).toMatchObject({
+      state: "queued",
+      managerProvider: "codex",
+    });
+    expect(managerModels.every((model) => model === undefined)).toBe(true);
+    finishHostedRun?.();
+    await vi.waitFor(() =>
+      expect(store.task(running.id).state).toBe("completed"),
+    );
+    await vi.waitFor(async () => {
+      expect(
+        (await feed(room)).find((item) => item.replyTo === codexQuestion.id),
+      ).toMatchObject({
+        state: "posted",
+        model: "openai/gpt-6.2-sol",
+        content: "Codex replied after the specialist finished.",
+      });
+    });
+    const otherRoomAssignment = {
+      ...roomQuestion,
+      id: randomUUID(),
+      content: "Assign that task outside the room.",
+    };
+    expect((await post(room, otherRoomAssignment)).status).toBe(202);
+    await vi.waitFor(async () => {
+      expect(
+        (await feed(room)).find(
+          (item) => item.replyTo === otherRoomAssignment.id,
+        ),
+      ).toMatchObject({ state: "failed" });
+    });
+    const beforeAssignment = store.tasks().length;
+    store.patch(epic.id, {
+      epic: {
+        ...store.task(epic.id).epic!,
+        phase: "blocked",
+        activeTaskId: running.id,
+      },
+    });
+    const handoff = {
+      ...roomQuestion,
+      id: randomUUID(),
+      content: "Great, task him with that and have him start.",
+    };
+    expect((await post(room, handoff)).status).toBe(202);
+    expect((await post(room, handoff)).status).toBe(202);
+    await vi.waitFor(
+      async () => {
+        const reply = (await feed(room)).find(
+          (item) => item.replyTo === handoff.id,
+        );
+        expect(reply).toMatchObject({
+          state: "posted",
+          content: expect.stringContaining(
+            "I’ve assigned “Verify the main screen layout” to Reviewer",
+          ),
+          model: "openai/gpt-6.2-sol",
+          taskId: expect.any(String),
+        });
+        expect(store.task(reply!.taskId!)).toMatchObject({
+          epicId: epic.id,
+          epicStage: 1,
+          agentInstanceId: "studio_reviewer",
+          state: "awaiting_approval",
+          approvalType: "review",
+        });
+        expect(store.task(epic.id).epic).toMatchObject({
+          phase: "working",
+          activeTaskId: reply!.taskId,
+        });
+      },
+      { timeout: 4000 },
+    );
+    expect(store.tasks()).toHaveLength(beforeAssignment + 1);
+    expect(executed).toHaveLength(3);
+  } finally {
+    finishHostedRun?.();
+    close();
+    await manager.shutdown();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+    vi.unstubAllGlobals();
+    Object.assign(config, previous);
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 15000);

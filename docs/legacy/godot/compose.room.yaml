@@ -1,0 +1,15 @@
+# Optional isolated game copy. Run prepare-room and host-bridge on macOS first.
+services:
+  studio:
+    environment:
+      PROJECTS_JSON: '[{"id":"sandbox","name":"Godot Sandbox","path":"/projects/sandbox","agentSource":"/projects/the-rooms"},{"id":"the-rooms","name":"The Rooms We Keep · isolated copy","path":"/projects/the-rooms"}]'
+      HOST_BRIDGE_URL: http://host.docker.internal:4314
+      HOST_BRIDGE_TOKEN_FILE: /bridge/token
+    volumes:
+      - ./.local-projects/the-rooms:/projects/the-rooms:ro
+      - ./data/host-bridge:/bridge:ro
+  worker:
+    environment:
+      PROJECTS_JSON: '[{"id":"sandbox","name":"Godot Sandbox","path":"/projects/sandbox","agentSource":"/projects/the-rooms"},{"id":"the-rooms","name":"The Rooms We Keep · isolated copy","path":"/projects/the-rooms"}]'
+    volumes:
+      - ./.local-projects/the-rooms:/projects/the-rooms

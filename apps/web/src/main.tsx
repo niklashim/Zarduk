@@ -1,0 +1,1914 @@
+import { ProjectPicker } from "./project-picker.js";
+import { StudioCreator } from "./studio-creator.js";
+import { LocalModelSelect } from "./local-model-select.js";
+import { OrganizationWorkbench } from "./organization.js";
+import { StudioAgents } from "./studio-agents.js";
+import { taskDuration, taskTokens, taskStateLabel } from "./task-metrics.js";
+import { EpicBackLink, EpicDetails, TaskComments } from "./epics.js";
+import { RoomChat } from "./conversations.js";
+import { CodexConnection } from "./codex-connection.js";
+import {
+  ownsManagerActivity,
+  departmentOf,
+} from "../../../packages/shared/src/context.js";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Activity,
+  Building2,
+  ArrowDown,
+  ArrowRight,
+  Bot,
+  Check,
+  ChevronDown,
+  CircleHelp,
+  Clock3,
+  Cloud,
+  Code2,
+  Cpu,
+  Crown,
+  FileCode2,
+  FlaskConical,
+  Folder,
+  FolderGit2,
+  GitBranch,
+  House,
+  Layers3,
+  ListTodo,
+  LoaderCircle,
+  MessageCircle,
+  Plus,
+  Radio,
+  RefreshCw,
+  Send,
+  Settings2,
+  ShieldCheck,
+  Square,
+  SquareTerminal,
+  Terminal,
+  Users,
+  Trash2,
+  RotateCcw,
+  X,
+  Zap,
+} from "lucide-react";
+import type {
+  ChatMessage,
+  Health,
+  Snapshot,
+  StudioEvent,
+  Task,
+  ExecutionMode,
+  ProjectDetails,
+  StudioSettings,
+  AgentDefinition,
+} from "../../../packages/shared/src/types.js";
+import "./style.css";
+import { StudioWorld } from "./studio-world.js";
+import {
+  DirectorPlanner,
+  DevModelSettings,
+  studioRequest,
+} from "./director.js";
+import {
+  RoutingPanel,
+  AgentRoster,
+  CloudTaskControls,
+  SpecialistPlan,
+} from "./workflow.js";
+
+type Page =
+  | "Studio"
+  | "Studio World"
+  | "Room Chat"
+  | "Agents"
+  | "Tasks"
+  | "Logs"
+  | "Connectors";
+const nav = [
+  { name: "Studio", icon: House },
+  { name: "Studio World", icon: Building2 },
+  { name: "Room Chat", icon: MessageCircle },
+  { name: "Agents", icon: Users },
+  { name: "Tasks", icon: ListTodo },
+  { name: "Logs", icon: SquareTerminal },
+  { name: "Connectors", icon: Settings2 },
+] as const;
+const initial: Snapshot = { tasks: [], events: [], messages: [], projects: [] };
+async function api<T>(url: string, body?: unknown): Promise<T> {
+  const response = await fetch(
+    `/api${url}`,
+    body === undefined
+      ? {}
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+  );
+  const value = await response.json();
+  if (!response.ok)
+    throw new Error(value.error || `Request failed (${response.status})`);
+  return value;
+}
+const time = (value: string) =>
+  new Date(value).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+const bytes = (value: number) => `${(value / 1024 ** 3).toFixed(1)} GB`;
+const active = (task: Task) =>
+  ["connecting", "running", "validating"].includes(task.state);
+function Dot({ ok, muted = false }: { ok?: boolean; muted?: boolean }) {
+  return <span className={`dot ${muted ? "muted" : ok ? "green" : "amber"}`} />;
+}
+function Badge({ state, label }: { state: string; label?: string }) {
+  return (
+    <span className={`badge ${state}`}>
+      {label || state.replaceAll("_", " ")}
+    </span>
+  );
+}
+function Panel({
+  title,
+  icon: Icon,
+  extra,
+  children,
+  className = "",
+}: {
+  title: string;
+  icon: typeof Cpu;
+  extra?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={`panel ${className}`}>
+      <header className="panel-head">
+        <h2>
+          <Icon size={18} />
+          {title}
+        </h2>
+        {extra}
+      </header>
+      {children}
+    </section>
+  );
+}
+function App() {
+  const [page, setPage] = useState<Page>("Studio");
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>(() => {
+    const saved = localStorage.getItem("zarduk.executionMode");
+    return saved === "local" || saved === "codex" ? saved : "auto";
+  });
+  useEffect(() => {
+    localStorage.setItem("zarduk.executionMode", executionMode);
+  }, [executionMode]);
+  const [clearingHistory, setClearingHistory] = useState(false);
+  const [changingAutoApproval, setChangingAutoApproval] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [state, setState] = useState<Snapshot>(initial);
+  const [health, setHealth] = useState<Health>();
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [studioCreatorOpen, setStudioCreatorOpen] = useState(false);
+  const [projectAccessBusy, setProjectAccessBusy] = useState(false);
+  const [projectId, setProjectId] = useState("workspace");
+  const [departmentId, setDepartmentId] = useState(
+    () => localStorage.getItem("studio.department") || "studio",
+  );
+  const initialRoomLoaded = useRef(false);
+  useEffect(() => {
+    localStorage.setItem("studio.department", departmentId);
+  }, [departmentId]);
+  useEffect(() => {
+    if (initialRoomLoaded.current || !state.organization) return;
+    initialRoomLoaded.current = true;
+    const d = state.organization.departments.find(
+      (d) => d.id === departmentId && !d.disabled,
+    );
+    const target =
+      d ||
+      state.organization.departments.find(
+        (d) => d.id === "studio" && !d.disabled,
+      ) ||
+      state.organization.departments.find((d) => !d.disabled);
+    if (target) {
+      setDepartmentId(target.id);
+      setProjectId(target.projectId);
+    }
+  }, [state.organization, departmentId]);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryAgent, setLibraryAgent] = useState<string>();
+  const [libraryTab, setLibraryTab] = useState<"team" | "templates">("team");
+  const [allAgents, setAllAgents] = useState<AgentDefinition[]>([]);
+  const [error, setError] = useState("");
+  const [connected, setConnected] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [taskModal, setTaskModal] = useState(false);
+  const [taskPrompt, setTaskPrompt] = useState("");
+  const [taskTitle, setTaskTitle] = useState("");
+  const [launching, setLaunching] = useState(false);
+  const [selectedRun, setSelectedRun] = useState<string>();
+  const [runEvents, setRunEvents] = useState<StudioEvent[]>([]);
+  const [filter, setFilter] = useState("all");
+  const [projectDetails, setProjectDetails] = useState<ProjectDetails>();
+  const [registryAgents, setAgents] = useState<AgentDefinition[]>([]);
+  const agents = registryAgents.filter(
+    (a) => a.departmentId === departmentId && a.workspaceId === projectId,
+  );
+  const [taskAgent, setTaskAgent] = useState("");
+  const registryScope = useRef("");
+  useEffect(() => {
+    const scope = `${departmentId}/${projectId}`;
+    registryScope.current = scope;
+    let current = true;
+    setTaskAgent("");
+    setAgents([]);
+    api<AgentDefinition[]>(
+      `/org/registry?departmentId=${departmentId}&projectId=${projectId}&includeDisabled=true`,
+    )
+      .then((value) => {
+        if (current) setAgents(value);
+      })
+      .catch((e) => {
+        if (current) setError(e.message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [projectId, departmentId]);
+  const [settings, setSettings] = useState<StudioSettings>();
+  const bottom = useRef<HTMLDivElement>(null);
+  const chatScroll = useRef<HTMLDivElement>(null);
+  const followChat = useRef(true);
+  const refresh = useCallback(async () => {
+    try {
+      const value = await api<Snapshot>("/state");
+      setState(value);
+      setLoading(false);
+    } catch (e) {
+      setError((e as Error).message);
+      setLoading(false);
+    }
+  }, []);
+  const refreshHealth = useCallback(async () => {
+    try {
+      setHealth(await api<Health>("/health"));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    void refreshHealth();
+    const poll = setInterval(() => {
+      void refresh();
+      void refreshHealth();
+    }, 10000);
+    const events = new EventSource("/api/events");
+    let debounce: ReturnType<typeof setTimeout>;
+    events.addEventListener("connected", () => {
+      setConnected(true);
+      void refresh();
+    });
+    events.onerror = () => setConnected(false);
+    events.addEventListener("update", (event) => {
+      const value: StudioEvent = JSON.parse(event.data);
+      setState((old) => ({
+        ...old,
+        events: [...old.events.filter((e) => e.id !== value.id), value]
+          .sort((a, b) => a.id - b.id)
+          .slice(-500),
+      }));
+      clearTimeout(debounce);
+      debounce = setTimeout(() => void refresh(), 150);
+    });
+    events.addEventListener("chat", (event) => {
+      const value: ChatMessage = JSON.parse(event.data);
+      setState((old) => ({
+        ...old,
+        messages: old.messages.some((m) => m.id === value.id)
+          ? old.messages.map((m) => (m.id === value.id ? value : m))
+          : [...old.messages, value],
+      }));
+    });
+    return () => {
+      clearTimeout(debounce);
+      clearInterval(poll);
+      events.close();
+    };
+  }, [refresh, refreshHealth]);
+  useEffect(() => {
+    if (followChat.current && chatScroll.current)
+      chatScroll.current.scrollTop = chatScroll.current.scrollHeight;
+  }, [state.messages, projectId, departmentId]);
+  useEffect(() => {
+    if (page === "Connectors")
+      api<ProjectDetails>(`/projects/${projectId}`)
+        .then(setProjectDetails)
+        .catch((e) => setError(e.message));
+    if (page === "Connectors")
+      api<StudioSettings>("/settings")
+        .then(setSettings)
+        .catch((e) => setError(e.message));
+  }, [page, projectId]);
+  useEffect(() => {
+    if (!selectedRun) return;
+    let current = true;
+    void api<StudioEvent[]>(`/tasks/${selectedRun}/events`)
+      .then((events) => {
+        if (current) setRunEvents(events);
+      })
+      .catch((e) => {
+        if (current) setError(e.message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [selectedRun, state.events.at(-1)?.id]);
+  useEffect(() => {
+    if (!taskModal) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setTaskModal(false);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [taskModal]);
+  const messages = state.messages.filter(
+    (m) => m.projectId === projectId && departmentOf(m) === departmentId,
+  );
+  const tasks = state.tasks.filter(
+    (t) => t.projectId === projectId && departmentOf(t) === departmentId,
+  );
+  const archivedTasks = state.tasks.filter(
+    (t) => !state.projects.some((p) => p.id === t.projectId),
+  );
+  const scopedHistory = showArchived
+    ? state.tasks.filter(
+        (t) =>
+          tasks.some((current) => current.id === t.id) ||
+          archivedTasks.some((old) => old.id === t.id),
+      )
+    : tasks;
+  const clearedIds = new Set(state.clearedTaskIds || []);
+  const historyTasks = scopedHistory.filter((t) => !clearedIds.has(t.id));
+  const epicHistory = historyTasks.filter((t) => t.epic);
+  const standaloneHistory = historyTasks.filter((t) => !t.epic && !t.epicId);
+  const taskListHistory = [...epicHistory, ...standaloneHistory];
+  const finishedHistory = historyTasks.filter((t) =>
+    ["completed", "failed", "cancelled", "interrupted"].includes(t.state),
+  );
+  const hiddenHistory = scopedHistory.filter((t) => clearedIds.has(t.id));
+  const changeHistory = async (restore = false, onlyIds?: string[]) => {
+    const ids = (restore ? hiddenHistory : finishedHistory)
+      .filter((t) => !onlyIds || onlyIds.includes(t.id))
+      .map((t) => t.id);
+    if (!ids.length || clearingHistory) return;
+    setClearingHistory(true);
+    try {
+      for (let i = 0; i < ids.length; i += 1000)
+        await api(`/tasks/history/${restore ? "restore" : "clear"}`, {
+          taskIds: ids.slice(i, i + 1000),
+        });
+      if (!restore && selectedRun && ids.includes(selectedRun))
+        setSelectedRun(undefined);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setClearingHistory(false);
+    }
+  };
+  const running = tasks.filter(active);
+  const currentRoom = state.organization?.departments.find(
+    (room) => room.id === departmentId && !room.disabled,
+  );
+  const roomMembers =
+    state.organization?.instances.filter(
+      (a) => a.departmentId === departmentId && !a.removedAt && a.enabled,
+    ) || [];
+  const busyAgents = new Set(
+    roomMembers
+      .filter(
+        (a) =>
+          ownsManagerActivity(a.id, state.managerActivity) ||
+          running.some((t) => (t.agentInstanceId || t.agentId) === a.id),
+      )
+      .map((a) => a.id),
+  );
+  const queue = tasks.filter(
+    (t) =>
+      ["queued", "waiting_dependency", "awaiting_approval", "blocked"].includes(
+        t.state,
+      ) ||
+      (t.state === "draft" && !!(t.intake || t.epic)),
+  );
+  const project = state.projects.find((p) => p.id === projectId);
+  const autoApprove =
+    state.autoApprovalScopes?.some(
+      (scope) =>
+        scope.departmentId === departmentId && scope.projectId === projectId,
+    ) ?? false;
+  const autoApprovalDescription =
+    "Automatically approve pending and future routing and routine runs in this room and workspace. High-risk changes and final epic sign-off require manual approval.";
+  const toggleAutoApproval = async () => {
+    setChangingAutoApproval(true);
+    try {
+      const { autoApprovalScopes } = await api<
+        Pick<Snapshot, "autoApprovalScopes">
+      >("/studio/auto-approval", {
+        departmentId,
+        projectId,
+        enabled: !autoApprove,
+      });
+      setState((previous) => ({ ...previous, autoApprovalScopes }));
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setChangingAutoApproval(false);
+    }
+  };
+  const managerOnline = health?.ollama.status === "online";
+  const workerOnline = health?.opencode.status === "online";
+  const chatBusy = messages.some((m) => m.state === "streaming");
+  const selected = state.tasks.find((t) => t.id === selectedRun);
+  const parentEpic =
+    selected?.epicId && state.tasks.find((t) => t.id === selected.epicId);
+  const selectedArchived =
+    !!selected && !state.projects.some((p) => p.id === selected.projectId);
+  const act = async (operation: () => Promise<unknown>) => {
+    try {
+      await operation();
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const send = async (content: string) => {
+    if (!content.trim() || sending || chatBusy) return;
+    setSending(true);
+    followChat.current = true;
+    try {
+      await api("/chat", { projectId, departmentId, content: content.trim() });
+      setDraft("");
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  };
+  const newTask = (prompt = "") => {
+    setTaskPrompt(prompt);
+    setTaskTitle(prompt ? prompt.split("\n")[0].slice(0, 100) : "");
+    setTaskModal(true);
+  };
+  const launch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (launching) return;
+    setLaunching(true);
+    try {
+      const selectedAgent =
+        agents.find((a) => a.id === taskAgent) ||
+        agents.find(
+          (a) => a.id === "studio_engineer" || a.id === "dev_gameplay",
+        ) ||
+        agents[0];
+      const task = await api<Task>("/tasks", {
+        projectId,
+        title: taskTitle,
+        prompt: taskPrompt,
+        provider: executionMode === "codex" ? "cloud" : "local",
+        executionMode,
+        agentId: selectedAgent?.id,
+        agentInstanceId: selectedAgent?.id,
+        checkpoint: selectedAgent?.readOnly === false,
+        departmentId,
+      });
+      setTaskModal(false);
+      setSelectedRun(task.id);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLaunching(false);
+    }
+  };
+  useEffect(() => {
+    void api<AgentDefinition[]>("/org/registry")
+      .then(setAllAgents)
+      .catch((e) => setError(e.message));
+  }, [state.organization]);
+  const selectProject = async (
+    id: string,
+    access?: "project" | "restricted",
+  ) => {
+    setProjectAccessBusy(true);
+    try {
+      await api(`/org/departments/${departmentId}`, {
+        projectId: id,
+        ...(access ? { executionAccess: access } : {}),
+      });
+      setProjectId(id);
+      setSelectedRun(undefined);
+      await refresh();
+      const updatedAgents = await api<AgentDefinition[]>(
+        `/org/registry?departmentId=${departmentId}&projectId=${id}&includeDisabled=true`,
+      );
+      registryScope.current = `${departmentId}/${id}`;
+      setAgents(updatedAgents);
+    } finally {
+      setProjectAccessBusy(false);
+    }
+  };
+  const switchDepartment = (id: string) => {
+    const d = state.organization?.departments.find((d) => d.id === id);
+    if (!d) return;
+    // An explicit choice wins over a late initial snapshot/bootstrap effect.
+    initialRoomLoaded.current = true;
+    registryScope.current = `${id}/${d.projectId}`;
+    setAgents([]);
+    setDepartmentId(id);
+    setProjectId(d.projectId);
+    setSelectedRun(undefined);
+    setTaskAgent("");
+    setDraft("");
+  };
+  const refreshAll = () => {
+    void refresh();
+    const scope = `${departmentId}/${projectId}`;
+    void api<AgentDefinition[]>(
+      `/org/registry?departmentId=${departmentId}&projectId=${projectId}&includeDisabled=true`,
+    )
+      .then((value) => {
+        if (registryScope.current === scope) setAgents(value);
+      })
+      .catch((e) => setError(e.message));
+  };
+  const openRun = (id: string) => {
+    const task = state.tasks.find((t) => t.id === id);
+    if (
+      task &&
+      state.projects.some((p) => p.id === task.projectId) &&
+      state.organization?.departments.some(
+        (d) => d.id === departmentOf(task) && !d.disabled,
+      )
+    ) {
+      setDepartmentId(departmentOf(task));
+      setProjectId(task.projectId);
+    }
+    setSelectedRun(id);
+    setPage("Tasks");
+  };
+  const taskList = (all = false) => (
+    <div className="task-list">
+      {(all ? historyTasks : [...running, ...queue]).map((task) => (
+        <article className="task" key={task.id}>
+          <span className={`agent-icon ${active(task) ? "working" : ""}`}>
+            <Code2 size={20} />
+          </span>
+          <div className="task-body">
+            <button
+              className="text-button task-link"
+              onClick={() => openRun(task.id)}
+            >
+              {task.title}
+            </button>
+            <p>
+              <Radio size={12} />
+              {task.epic ? (
+                "Epic · Project Manager"
+              ) : (
+                <>
+                  {task.assignment?.instanceName ||
+                    task.agentId ||
+                    "Unassigned"}{" "}
+                  · {task.provider.toUpperCase()} · {task.model}
+                </>
+              )}
+            </p>
+            <div className="task-meta">
+              <Badge state={task.state} label={taskStateLabel(task)} />
+              {!task.epic && (
+                <span>
+                  {taskDuration(task)} · {taskTokens(task)}
+                </span>
+              )}
+              {task.exitCode !== null && <span>Exit {task.exitCode}</span>}
+            </div>
+            {task.error && <p className="error-text">{task.error}</p>}
+          </div>
+          {task.epic ? null : !state.projects.some(
+              (p) => p.id === task.projectId,
+            ) ? (
+            <span className="subtle">Archived</span>
+          ) : !["completed", "failed", "cancelled", "interrupted"].includes(
+              task.state,
+            ) ? (
+            <button
+              className="icon-button"
+              aria-label={`Cancel ${task.title}`}
+              title="Cancel task"
+              onClick={() =>
+                void act(() => api(`/tasks/${task.id}/cancel`, {}))
+              }
+            >
+              <Square size={14} />
+            </button>
+          ) : (
+            !task.epicId &&
+            task.state !== "completed" && (
+              <button
+                className="icon-button"
+                title="Retry as a new run"
+                aria-label={`Retry ${task.title}`}
+                onClick={() =>
+                  void act(() => api(`/tasks/${task.id}/retry`, {}))
+                }
+              >
+                <RefreshCw size={14} />
+              </button>
+            )
+          )}
+        </article>
+      ))}
+      {(all ? historyTasks : [...running, ...queue]).length === 0 && (
+        <div className="empty tasks-empty">
+          <strong>No current tasks</strong>
+          <p>Submit a task above to get started.</p>
+        </div>
+      )}
+    </div>
+  );
+  const visibleEvents = state.events.filter(
+    (e) =>
+      showArchived ||
+      (e.taskId
+        ? state.tasks.some(
+            (t) =>
+              t.id === e.taskId &&
+              state.projects.some((p) => p.id === t.projectId),
+          )
+        : e.id >= (state.workspaceEventStart || 0) &&
+          !e.kind.startsWith("godot.")),
+  );
+  const activityPanel = (
+    <Panel
+      title="Activity Log"
+      icon={Terminal}
+      className="activity-panel"
+      extra={
+        <>
+          <span className="live-label">
+            <Dot ok={connected} />
+            {connected ? "Live" : "Reconnecting"}
+          </span>
+          <select
+            aria-label="Filter activity"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          >
+            <option value="all">All events</option>
+            <option value="task">Task events</option>
+            <option value="opencode">OpenCode</option>
+            <option value="codex">Codex</option>
+            <option value="chat">Manager chat</option>
+            <option value="files">File changes</option>
+          </select>
+        </>
+      }
+    >
+      <div className="event-list" role="log" aria-label="Activity events">
+        {visibleEvents
+          .filter(
+            (e) =>
+              (filter === "all" || e.kind.startsWith(filter)) &&
+              (!e.taskId ||
+                (showArchived ? scopedHistory : tasks).some(
+                  (t) => t.id === e.taskId,
+                )),
+          )
+          .slice(-100)
+          .reverse()
+          .map((event) => (
+            <div className="event" key={event.id}>
+              <time>{time(event.createdAt)}</time>
+              <span
+                className={
+                  event.kind.includes("failed") || event.kind.includes("error")
+                    ? "event-icon failed"
+                    : "event-icon"
+                }
+              >
+                {event.kind.includes("completed") ? (
+                  <Check size={14} />
+                ) : event.kind.startsWith("opencode") ? (
+                  <Code2 size={14} />
+                ) : (
+                  <ArrowRight size={14} />
+                )}
+              </span>
+              <span>{eventSummary(event)}</span>
+              {event.taskId && (
+                <button
+                  className="text-button event-run"
+                  onClick={() => openRun(event.taskId!)}
+                >
+                  View task <ArrowRight size={11} />
+                </button>
+              )}
+            </div>
+          ))}
+        {!visibleEvents.length && (
+          <div className="log-empty">
+            <Terminal size={18} />
+            <span>
+              No activity yet. Manager responses and task events will appear
+              here.
+            </span>
+          </div>
+        )}
+      </div>
+    </Panel>
+  );
+  return (
+    <div className="app-shell">
+      <header className="titlebar">
+        <div className="brand">
+          <span>Zarduk</span>
+          <span className="version">V3</span>
+        </div>
+        <div className="top-controls">
+          <div className="top-mode-controls">
+            <div
+              className="execution-switch"
+              role="radiogroup"
+              onKeyDown={(e) => {
+                const modes = ["auto", "local", "codex"] as const;
+                const index = modes.indexOf(executionMode);
+                const next =
+                  e.key === "ArrowRight" || e.key === "ArrowDown"
+                    ? (index + 1) % 3
+                    : e.key === "ArrowLeft" || e.key === "ArrowUp"
+                      ? (index + 2) % 3
+                      : e.key === "Home"
+                        ? 0
+                        : e.key === "End"
+                          ? 2
+                          : -1;
+                if (next < 0) return;
+                e.preventDefault();
+                setExecutionMode(modes[next]);
+                e.currentTarget
+                  .querySelectorAll<HTMLButtonElement>('[role="radio"]')
+                  [next]?.focus();
+              }}
+              aria-label="Execution mode"
+              title="Execution for new tasks. Auto uses the manager’s routing. Ollama keeps task inference local; Cloud uses the approved hosted connection through OpenCode. Task routing uses the configured manager."
+            >
+              {(
+                [
+                  ["auto", "Auto"],
+                  ["local", "Ollama"],
+                  ["codex", "Cloud"],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  tabIndex={executionMode === mode ? 0 : -1}
+                  aria-checked={executionMode === mode}
+                  onClick={() => setExecutionMode(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="approval-switch"
+              role="switch"
+              aria-checked={autoApprove}
+              aria-description={autoApprovalDescription}
+              title={autoApprovalDescription}
+              disabled={
+                changingAutoApproval ||
+                projectAccessBusy ||
+                !project ||
+                currentRoom?.projectId !== projectId
+              }
+              onClick={() => void toggleAutoApproval()}
+            >
+              <span className="approval-switch-track" aria-hidden="true" />
+              Auto-approve
+            </button>
+          </div>
+          <label className="project-select org-context-select">
+            <select
+              aria-label="Selected department"
+              value={departmentId}
+              onChange={(e) => switchDepartment(e.target.value)}
+            >
+              {(
+                state.organization?.departments || [
+                  { id: "studio", name: "General Workspace", disabled: false },
+                ]
+              )
+                .filter((d) => !d.disabled)
+                .map((d) => (
+                  <option value={d.id} key={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button
+            className="icon-button"
+            aria-label="New studio"
+            title="New studio"
+            disabled={!state.projects.length}
+            onClick={() => setStudioCreatorOpen(true)}
+          >
+            <Plus size={17} />
+          </button>
+          <label className="project-select">
+            <Folder size={16} />
+            <select
+              aria-label="Selected workspace"
+              value={projectId}
+              title={project?.path}
+              disabled={projectAccessBusy}
+              onChange={(e) => {
+                if (e.target.value === "__browse") setProjectPickerOpen(true);
+                else
+                  void selectProject(e.target.value).catch((e) =>
+                    setError(e.message),
+                  );
+              }}
+            >
+              {state.projects.length ? (
+                state.projects.map((p) => (
+                  <option value={p.id} key={p.id}>
+                    {p.name}
+                  </option>
+                ))
+              ) : (
+                <option>Loading workspace…</option>
+              )}
+              <option value="__browse">Open project folder…</option>
+            </select>
+            <ChevronDown size={13} />
+          </label>
+          <select
+            aria-label="Project tool access"
+            title="Project tools enable file edits, terminal commands and internet in the Docker worker. This is trusted project execution, not an OS sandbox."
+            disabled={projectAccessBusy}
+            value={
+              state.organization?.departments.find((d) => d.id === departmentId)
+                ?.executionAccess || "restricted"
+            }
+            onChange={(e) =>
+              void selectProject(
+                projectId,
+                e.target.value as "project" | "restricted",
+              ).catch((e) => setError(e.message))
+            }
+          >
+            <option value="project">Project tools</option>
+            <option value="restricted">Restricted tools</option>
+          </select>
+          <button
+            className="connection"
+            onClick={() => {
+              setPage("Connectors");
+            }}
+            title={health?.opencode.error}
+          >
+            <Dot ok={workerOnline} />
+            <span>OpenCode</span>
+          </button>
+          <LocalModelSelect
+            compact
+            health={health}
+            onChanged={refreshHealth}
+            onError={setError}
+          />
+          <button
+            className="icon-button"
+            aria-label="Connectors"
+            onClick={() => setPage("Connectors")}
+          >
+            <Settings2 size={17} />
+          </button>
+        </div>
+      </header>
+      <aside className="sidebar">
+        <nav aria-label="Main navigation">
+          {nav.map((item) => (
+            <button
+              aria-label={item.name}
+              title={item.name}
+              className={page === item.name ? "nav-item selected" : "nav-item"}
+              key={item.name}
+              onClick={() => setPage(item.name)}
+            >
+              <item.icon size={19} />
+              <span>{item.name}</span>
+              {item.name === "Tasks" && running.length > 0 && (
+                <b>{running.length}</b>
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div>
+            <Code2 size={18} />
+            <strong>{project?.name || "Workspace"}</strong>
+          </div>
+          <p>
+            <Dot ok={!!project} />
+            {project ? "Workspace selected" : "Connecting"}
+          </p>
+          <small>
+            <ShieldCheck size={13} />
+            Local workspace
+          </small>
+          <span className="milestone">V3 · Autonomous studio</span>
+        </div>
+      </aside>
+      <main className={page === "Studio World" ? "world-view" : ""}>
+        <div className="page-heading">
+          <div className="page-title">
+            <span className="studio-mark">
+              <Cpu size={31} />
+            </span>
+            <div>
+              <h1>{page === "Studio" ? "Zarduk" : page}</h1>
+              <p>
+                {page === "Studio"
+                  ? "What would you like to work on?"
+                  : pageDescriptions[page]}
+              </p>
+            </div>
+          </div>
+        </div>
+        {error && (
+          <div className="error-banner" role="alert">
+            <CircleHelp size={16} />
+            <span>{error}</span>
+            <button
+              className="icon-button"
+              aria-label="Dismiss error"
+              onClick={() => setError("")}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+        {loading && (
+          <div className="loading">
+            <LoaderCircle size={16} className="spin" />
+            Connecting to your workspace…
+          </div>
+        )}
+        {page === "Studio World" && (
+          <StudioWorld
+            snapshot={state}
+            health={health}
+            agents={agents.filter(
+              (a) =>
+                a.departmentId === departmentId && a.workspaceId === projectId,
+            )}
+            projectId={projectId}
+            departmentId={departmentId}
+            onDepartment={switchDepartment}
+            onSkills={(id) => {
+              setLibraryAgent(id);
+              setLibraryTab(id ? "team" : "templates");
+              setLibraryOpen(true);
+            }}
+            connected={connected}
+            onDirector={() => {
+              setPage("Studio");
+            }}
+            onTask={openRun}
+            onChanged={async () => {
+              refreshAll();
+              await refreshHealth();
+            }}
+            onError={setError}
+          />
+        )}
+        {page === "Studio" && (
+          <div className="studio-simple">
+            <div className="studio-metrics" aria-label="Studio activity">
+              <div>
+                <span>Tokens left</span>
+                <strong>—</strong>
+                <small>Provider quota unavailable</small>
+              </div>
+              <div>
+                <span>Agents active</span>
+                <strong>{state.organization ? busyAgents.size : "—"}</strong>
+              </div>
+              <div>
+                <span>Agents idle</span>
+                <strong>
+                  {state.organization
+                    ? roomMembers.length - busyAgents.size
+                    : "—"}
+                </strong>
+              </div>
+              <div>
+                <span>Queued</span>
+                <strong>
+                  {
+                    tasks.filter((t) =>
+                      [
+                        "queued",
+                        "waiting_dependency",
+                        "awaiting_approval",
+                        "blocked",
+                      ].includes(t.state),
+                    ).length
+                  }
+                </strong>
+              </div>
+            </div>
+            <RoutingPanel
+              executionMode={executionMode}
+              projectId={projectId}
+              departmentId={departmentId}
+              agents={allAgents.length ? allAgents : agents}
+              onTask={(task) => {
+                setDepartmentId(departmentOf(task));
+                setProjectId(task.projectId);
+                setSelectedRun(task.id);
+                setPage("Tasks");
+                void refresh();
+              }}
+              onError={setError}
+            />
+            <Panel
+              title="Current work"
+              icon={ListTodo}
+              extra={
+                <button
+                  className="text-button"
+                  onClick={() => setPage("Tasks")}
+                >
+                  All tasks <ArrowRight size={14} />
+                </button>
+              }
+            >
+              {taskList(false)}
+            </Panel>
+          </div>
+        )}
+        {page === "Room Chat" && currentRoom && project && (
+          <RoomChat
+            departmentId={departmentId}
+            projectId={projectId}
+            executionMode={executionMode}
+            name={currentRoom.name}
+            members={roomMembers.filter((agent) =>
+              agent.permissions.projectIds.includes(projectId),
+            )}
+            openTask={openRun}
+          />
+        )}
+        {page === "Agents" && state.organization && (
+          <StudioAgents
+            snapshot={state}
+            departmentId={departmentId}
+            onChanged={refreshAll}
+            onError={setError}
+            onConfigure={(id) => {
+              setLibraryAgent(id);
+              setLibraryTab("team");
+              setLibraryOpen(true);
+            }}
+          />
+        )}
+        {["Tasks", "Logs"].includes(page) && !!archivedTasks.length && (
+          <label className="archive-history-toggle">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.target.checked)}
+            />{" "}
+            Show archived workspace history ({archivedTasks.length})
+          </label>
+        )}
+        {page === "Tasks" && (
+          <div className="runs-layout">
+            <Panel
+              title="Tasks & history"
+              icon={Clock3}
+              extra={
+                <div className="task-history-actions">
+                  <button
+                    className="button small"
+                    disabled={
+                      clearingHistory ||
+                      (!finishedHistory.length && !hiddenHistory.length)
+                    }
+                    onClick={() =>
+                      void changeHistory(
+                        !finishedHistory.length && !!hiddenHistory.length,
+                      )
+                    }
+                    title="Clear finished task history in this view. Queued and running tasks, logs and usage are kept. You can restore cleared history."
+                  >
+                    {!finishedHistory.length && hiddenHistory.length ? (
+                      <RotateCcw size={14} />
+                    ) : (
+                      <Trash2 size={14} />
+                    )}
+                    {!finishedHistory.length && hiddenHistory.length
+                      ? "Restore history"
+                      : "Clear history"}
+                  </button>
+                  {!!hiddenHistory.length && !!finishedHistory.length && (
+                    <button
+                      className="text-button"
+                      disabled={clearingHistory}
+                      onClick={() => void changeHistory(true)}
+                    >
+                      Restore history
+                    </button>
+                  )}
+                  <button className="button small" onClick={() => newTask()}>
+                    <Plus size={14} />
+                    New task
+                  </button>
+                </div>
+              }
+            >
+              <div className="run-list">
+                <h3 className="run-list-group">Epics</h3>
+                {!epicHistory.length && (
+                  <button
+                    className="text-button run-list-group"
+                    onClick={() => setPage("Studio")}
+                  >
+                    Start an epic in Studio <ArrowRight size={13} />
+                  </button>
+                )}
+                {taskListHistory.map((t, index) => (
+                  <React.Fragment key={t.id}>
+                    {index === epicHistory.length && (
+                      <h3 className="run-list-group">Standalone tasks</h3>
+                    )}
+                    <div className="run-history-row" data-run-id={t.id}>
+                      <button
+                        className={
+                          selectedRun === t.id ? "run-item chosen" : "run-item"
+                        }
+                        onClick={() => setSelectedRun(t.id)}
+                      >
+                        <strong>{t.title}</strong>
+                        <small>
+                          {t.epic ? (
+                            "Epic · Project Manager"
+                          ) : (
+                            <>
+                              {t.assignment?.instanceName || t.agentId} ·{" "}
+                              {taskDuration(t)} · {taskTokens(t)}
+                            </>
+                          )}
+                        </small>
+                        <span>
+                          <Badge state={t.state} label={taskStateLabel(t)} />
+                          <time>{time(t.createdAt)}</time>
+                        </span>
+                      </button>
+                      {[
+                        "completed",
+                        "failed",
+                        "cancelled",
+                        "interrupted",
+                      ].includes(t.state) && (
+                        <button
+                          className="icon-button"
+                          aria-label={`Delete ${t.title}`}
+                          title="Delete from history; logs retained. Use Restore history to undo."
+                          disabled={clearingHistory}
+                          onClick={() => void changeHistory(false, [t.id])}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </React.Fragment>
+                ))}
+                {!taskListHistory.length && (
+                  <div className="empty">
+                    <Terminal size={28} />
+                    <p>No tasks yet.</p>
+                    <button className="button" onClick={() => newTask()}>
+                      New task
+                    </button>
+                  </div>
+                )}
+              </div>
+            </Panel>
+            <Panel
+              title={selected?.title || "Task details"}
+              icon={Terminal}
+              extra={
+                selected && (
+                  <>
+                    <Badge
+                      state={selected.state}
+                      label={taskStateLabel(selected)}
+                    />
+                    {[
+                      "completed",
+                      "failed",
+                      "cancelled",
+                      "interrupted",
+                    ].includes(selected.state) &&
+                      !clearedIds.has(selected.id) && (
+                        <button
+                          className="button small"
+                          disabled={clearingHistory}
+                          title="Delete from history; logs retained"
+                          onClick={() =>
+                            void changeHistory(false, [selected.id])
+                          }
+                        >
+                          <Trash2 size={14} />
+                          {selected.epic ? "Hide epic" : "Delete task"}
+                        </button>
+                      )}
+                  </>
+                )
+              }
+            >
+              <div className="run-detail">
+                {selected?.epic ? (
+                  <EpicDetails
+                    key={selected.id}
+                    task={selected}
+                    tasks={state.tasks}
+                    events={runEvents}
+                    archived={selectedArchived}
+                    conversationReadOnly={
+                      selectedArchived ||
+                      !state.organization?.departments.some(
+                        (room) =>
+                          room.id === selected.departmentId &&
+                          !room.disabled &&
+                          room.projectId === selected.projectId,
+                      )
+                    }
+                    openTask={openRun}
+                    refresh={() => void refresh()}
+                    onError={setError}
+                  />
+                ) : selected ? (
+                  <>
+                    {parentEpic && (
+                      <EpicBackLink
+                        title={parentEpic.title}
+                        onClick={() => openRun(parentEpic.id)}
+                      />
+                    )}
+                    {selectedArchived && (
+                      <p className="capability-note">
+                        Archived workspace · {selected.projectId}. Historical
+                        output and diffs are preserved. Create a new task in an
+                        active workspace to continue this work.
+                      </p>
+                    )}
+                    <div className="run-facts">
+                      <span>
+                        Agent{" "}
+                        <b>
+                          {selected.assignment?.instanceName ||
+                            selected.agentId ||
+                            "Unassigned"}
+                        </b>
+                      </span>
+                      <span>
+                        Time <b>{taskDuration(selected)}</b>
+                      </span>
+                      <span>
+                        Tokens <b>{taskTokens(selected)}</b>
+                      </span>
+                      <span>
+                        Provider{" "}
+                        <b>
+                          {selected.intake && !selected.assignment
+                            ? "Pending assignment"
+                            : selected.provider.toUpperCase()}
+                        </b>
+                      </span>
+                      <span>
+                        Model <b>{selected.model}</b>
+                      </span>
+                    </div>
+                    <SpecialistPlan task={selected} />
+                    {!selectedArchived && (
+                      <CloudTaskControls
+                        task={selected}
+                        onChange={() => void refresh()}
+                        onError={setError}
+                      />
+                    )}
+                    <details className="compact-details">
+                      <summary>Task instruction</summary>
+                      <pre className="task-instruction">
+                        {selected.intake?.originalPrompt || selected.prompt}
+                      </pre>
+                    </details>
+                    {selected.error && (
+                      <p className="error-text">{selected.error}</p>
+                    )}
+                    {selected.epicId && <TaskComments task={selected} />}
+                    <details className="compact-details">
+                      <summary>
+                        Changes & review ({selected.changes.length})
+                      </summary>
+                      <h3>
+                        File changes{" "}
+                        <span className="subtle">
+                          Compared with pre-run hashes
+                        </span>
+                      </h3>
+                      {selected.changeError ? (
+                        <p className="error-text">
+                          Comparison unavailable: {selected.changeError}
+                        </p>
+                      ) : selected.changes.length ? (
+                        <ul className="file-changes">
+                          {selected.changes.map((f) => (
+                            <li key={f.path}>
+                              <Badge state={f.kind} />
+                              <code>{f.path}</code>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="subtle">
+                          {!selected.finishedAt
+                            ? "Changes will be measured after execution finishes."
+                            : "No file changes detected."}
+                        </p>
+                      )}
+
+                      <section className="diff-review">
+                        <h3>File diffs & owner review</h3>
+                        {selected.diffs?.map((diff) => (
+                          <details key={diff.path}>
+                            <summary>{diff.path}</summary>
+                            {diff.unavailable ? (
+                              <p className="subtle">{diff.unavailable}</p>
+                            ) : (
+                              <pre>{diff.patch || "No textual difference"}</pre>
+                            )}
+                          </details>
+                        ))}
+                        {selected.preRunGit && (
+                          <p className="subtle">
+                            Pre-run Git:{" "}
+                            {selected.preRunGit.available
+                              ? selected.preRunGit.dirty
+                                ? "pre-existing uncommitted changes"
+                                : "clean tree"
+                              : "no Git repository"}
+                            .
+                          </p>
+                        )}
+                        {selected.finishedAt &&
+                          !selectedArchived &&
+                          selected.changes.length > 0 && (
+                            <>
+                              <p className="subtle">
+                                Review: {selected.reviewState || "pending"}.
+                                Review does not commit or restore workspace
+                                files.
+                              </p>
+                              <button
+                                className="button"
+                                onClick={() =>
+                                  void act(() =>
+                                    api(`/tasks/${selected.id}/review`, {
+                                      decision: "accepted",
+                                    }),
+                                  )
+                                }
+                              >
+                                Accept review
+                              </button>{" "}
+                              <button
+                                className="button"
+                                onClick={() =>
+                                  void act(() =>
+                                    api(`/tasks/${selected.id}/review`, {
+                                      decision: "needs_changes",
+                                    }),
+                                  )
+                                }
+                              >
+                                Request changes
+                              </button>
+                            </>
+                          )}
+                      </section>
+                    </details>
+                    {selected.validation && (
+                      <section>
+                        <h3>Linked QA report</h3>
+                        <p className="subtle">
+                          {selected.validation.state} · exit{" "}
+                          {selected.validation.exitCode ?? "pending"} ·{" "}
+                          {selected.validation.scope}
+                        </p>
+                        <pre className="run-output">
+                          {selected.validation.output.replace(
+                            /\x1b\[[0-?]*[ -/]*[@-~]/g,
+                            "",
+                          )}
+                        </pre>
+                      </section>
+                    )}
+                    <details
+                      className="compact-details"
+                      open={active(selected)}
+                    >
+                      <summary>
+                        Execution logs ·{" "}
+                        {
+                          runEvents.filter(
+                            (event) => event.taskId === selected.id,
+                          ).length
+                        }{" "}
+                        events
+                      </summary>
+                      <pre className="run-output" aria-label="Run output">
+                        {runEvents
+                          .filter((event) => event.taskId === selected.id)
+                          .map(
+                            (e) =>
+                              `[${time(e.createdAt)}] ${eventSummary(e)}\n`,
+                          )
+                          .join("\n") || "Waiting for output…"}
+                      </pre>
+                    </details>
+                    {!selectedArchived &&
+                      (active(selected) ||
+                        (selected.epicId &&
+                          [
+                            "draft",
+                            "queued",
+                            "waiting_dependency",
+                            "blocked",
+                          ].includes(selected.state))) && (
+                        <button
+                          className="button danger"
+                          onClick={() =>
+                            void act(() =>
+                              api(`/tasks/${selected.id}/cancel`, {}),
+                            )
+                          }
+                        >
+                          <Square size={14} />
+                          {selected.epicId ? "Cancel subtask" : "Cancel task"}
+                        </button>
+                      )}
+                  </>
+                ) : (
+                  <div className="empty">
+                    <Terminal size={30} />
+                    <h3>Select a task</h3>
+                    <p>
+                      View its actual output,
+                      <br />
+                      exit status and changed files.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </Panel>
+          </div>
+        )}
+        {page === "Logs" && activityPanel}
+        {page === "Connectors" && (
+          <>
+            <details className="compact-details panel">
+              <summary>Workspace</summary>
+              <Panel title="Workspace files" icon={FolderGit2}>
+                <div className="detail-content">
+                  <span className="local-tag">AUTHORIZED WORKSPACE</span>
+                  <h3>{project?.name}</h3>
+                  <p className="path-display">{project?.path}</p>
+                  <div className="info-grid">
+                    <span>
+                      <GitBranch size={15} />
+                      Git branch
+                    </span>
+                    <strong>
+                      {projectDetails?.git.branch ||
+                        (projectDetails?.git.available
+                          ? "No commits yet"
+                          : "No Git repository")}
+                    </strong>
+                    <span>Working tree</span>
+                    <strong>
+                      {projectDetails?.git.dirty === null
+                        ? "Unavailable"
+                        : projectDetails?.git.dirty
+                          ? "Uncommitted changes"
+                          : projectDetails
+                            ? "Clean"
+                            : "Checking…"}
+                    </strong>
+                  </div>
+                  {projectDetails?.git.output && (
+                    <pre className="run-output">
+                      {projectDetails.git.output}
+                    </pre>
+                  )}
+                  <p>
+                    Choose Open project folder… in the header to use an existing
+                    repository. Project tools enable terminal, internet and file
+                    edits in the Docker worker. Writable tasks use a Git
+                    checkpoint.
+                  </p>
+                  <button className="button primary" onClick={() => newTask()}>
+                    <Code2 size={15} />
+                    Create workspace task
+                  </button>
+                </div>
+              </Panel>
+            </details>
+          </>
+        )}
+        {page === "Connectors" && (
+          <div className="detail-layout">
+            <Panel title="Local Connections" icon={Settings2}>
+              <div className="detail-content">
+                <CodexConnection />
+                <details className="compact-details">
+                  <summary>Environment settings</summary>
+                  <p>
+                    Connection endpoints are configured in <code>.env</code>.
+                    Recreate the containers after changing them.
+                  </p>
+                  <dl className="settings-list">
+                    {settings &&
+                      Object.entries(settings).map(([key, value]) => (
+                        <div key={key}>
+                          <dt>{key}</dt>
+                          <dd>{String(value)}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                </details>
+                <button className="button" onClick={() => void refreshHealth()}>
+                  <RefreshCw size={14} />
+                  Check connections
+                </button>
+              </div>
+            </Panel>
+            <Panel title="Connection Diagnostics" icon={Activity}>
+              <div className="detail-content">
+                <h3>Ollama</h3>
+                <LocalModelSelect
+                  health={health}
+                  onChanged={refreshHealth}
+                  onError={setError}
+                />
+                <Badge state={health?.ollama.status || "checking"} />
+                <p>
+                  {health?.ollama.error ||
+                    (managerOnline
+                      ? "Configured manager model is installed and reachable."
+                      : "Start Ollama on your Mac and install the configured model.")}
+                </p>
+                <h4>Installed models</h4>
+                <div className="model-tags">
+                  {health?.ollama.models.map((m) => (
+                    <code key={m}>{m}</code>
+                  ))}
+                </div>
+                <h3>OpenCode</h3>
+                <Badge state={health?.opencode.status || "checking"} />
+                <p>
+                  {health?.opencode.error ||
+                    `Worker CLI: ${health?.opencode.version || "Checking…"}. Actual provider errors are captured per run.`}
+                </p>
+              </div>
+            </Panel>
+          </div>
+        )}
+        {page === "Connectors" && state.organization && (
+          <section className="panel agent-connector-config">
+            <header className="panel-head">
+              <h2>
+                <Users size={18} />
+                Agent configuration
+              </h2>
+            </header>
+            <div className="detail-content">
+              <label>
+                Agent
+                <select
+                  aria-label="Configure agent"
+                  value={libraryAgent || ""}
+                  onChange={(e) => setLibraryAgent(e.target.value)}
+                >
+                  <option value="">Select an agent…</option>
+                  {agents
+                    .filter((a) => a.enabled !== false)
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <button
+                className="button"
+                disabled={!libraryAgent}
+                onClick={() => {
+                  setLibraryTab("team");
+                  setLibraryOpen(true);
+                }}
+              >
+                Edit instructions, model & permissions
+              </button>
+              <details className="compact-details">
+                <summary>Rooms, skills & advanced configuration</summary>
+                <OrganizationWorkbench
+                  snapshot={state}
+                  departmentId={departmentId}
+                  health={health}
+                  onChanged={refreshAll}
+                  onError={setError}
+                  onTask={openRun}
+                />
+              </details>
+            </div>
+          </section>
+        )}
+        <footer className="workspace-footer">
+          <span>
+            <ShieldCheck size={12} />
+            Local-first workspace
+          </span>
+          <span>
+            Zarduk <b> / </b> V3
+          </span>
+        </footer>
+      </main>
+      {libraryOpen && state.organization && (
+        <OrganizationWorkbench
+          initialInstanceId={libraryAgent}
+          initialTab={libraryTab}
+          snapshot={state}
+          departmentId={departmentId}
+          health={health}
+          onChanged={refreshAll}
+          onError={setError}
+          onTask={(id) => {
+            setLibraryOpen(false);
+            openRun(id);
+          }}
+          onClose={() => setLibraryOpen(false)}
+        />
+      )}
+      {projectPickerOpen && (
+        <ProjectPicker
+          onClose={() => setProjectPickerOpen(false)}
+          onSelect={async (p) => {
+            await selectProject(p.id, "project");
+          }}
+        />
+      )}
+      {studioCreatorOpen && (
+        <StudioCreator
+          projects={state.projects}
+          projectId={projectId}
+          onClose={() => setStudioCreatorOpen(false)}
+          onCreated={async (room) => {
+            initialRoomLoaded.current = true;
+            registryScope.current = `${room.id}/${room.projectId}`;
+            setAgents([]);
+            setDepartmentId(room.id);
+            setProjectId(room.projectId);
+            setSelectedRun(undefined);
+            setTaskAgent("");
+            setDraft("");
+            await refresh();
+          }}
+        />
+      )}
+      {taskModal && (
+        <TaskDialog close={() => setTaskModal(false)}>
+          <form onSubmit={launch}>
+            <header>
+              <span className="agent-icon">
+                <Code2 size={23} />
+              </span>
+              <div>
+                <span className="eyebrow">
+                  {executionMode === "auto"
+                    ? "AUTOMATIC ROUTING"
+                    : executionMode === "local"
+                      ? "LOCAL OLLAMA"
+                      : "CODEX · CLOUD APPROVAL"}
+                </span>
+                <h2>Give your idea a task.</h2>
+              </div>
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="Close task dialog"
+                onClick={() => setTaskModal(false)}
+              >
+                <X size={19} />
+              </button>
+            </header>
+            <label>
+              Task title
+              <input
+                autoFocus
+                required
+                maxLength={160}
+                placeholder="e.g. Review README and suggest a small improvement"
+                value={taskTitle}
+                onChange={(e) => setTaskTitle(e.target.value)}
+              />
+            </label>
+            <label>
+              Instructions
+              <textarea
+                required
+                rows={7}
+                maxLength={16000}
+                placeholder="Describe the files and behavior you want. The selected agent’s workspace permissions apply."
+                value={taskPrompt}
+                onChange={(e) => setTaskPrompt(e.target.value)}
+              />
+            </label>
+            <label>
+              Specialist
+              <select
+                value={
+                  taskAgent ||
+                  agents.find(
+                    (a) =>
+                      a.id === "studio_engineer" || a.id === "dev_gameplay",
+                  )?.id ||
+                  agents[0]?.id ||
+                  ""
+                }
+                onChange={(e) => setTaskAgent(e.target.value)}
+              >
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name || a.id}
+                    {a.readOnly ? " · read only" : " · workspace edits"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="launch-summary">
+              <span>
+                <Folder size={15} />
+                {project?.name}
+              </span>
+              <span>
+                <Dot
+                  ok={executionMode === "codex" ? undefined : workerOnline}
+                />
+                {executionMode === "codex"
+                  ? "Codex · approval required"
+                  : health?.opencode.model || "Local model"}
+              </span>
+            </div>
+            <p className="dialog-policy">
+              <ShieldCheck size={16} />
+              Tasks follow the selected execution mode and agent’s workspace
+              permissions. Writable tasks create a Git checkpoint (initializing
+              Git if needed). Cloud tasks wait for your approval. Partial edits
+              remain after cancellation.
+            </p>
+            <footer>
+              <button
+                className="button"
+                type="button"
+                onClick={() => setTaskModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                className="button primary"
+                disabled={
+                  launching ||
+                  !agents.length ||
+                  !taskTitle.trim() ||
+                  !taskPrompt.trim()
+                }
+              >
+                {launching ? (
+                  <LoaderCircle className="spin" size={15} />
+                ) : (
+                  <ArrowRight size={15} />
+                )}
+                {executionMode === "codex"
+                  ? "Queue for cloud approval"
+                  : executionMode === "local"
+                    ? "Approve & queue locally"
+                    : "Queue task"}
+              </button>
+            </footer>
+          </form>
+        </TaskDialog>
+      )}
+    </div>
+  );
+}
+function TaskDialog({
+  close,
+  children,
+}: {
+  close: () => void;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const prior = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    prior.current = document.activeElement as HTMLElement;
+    return () => prior.current?.focus();
+  }, []);
+  return (
+    <div
+      className="modal-overlay"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <div
+        className="task-dialog"
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Create a task"
+        onKeyDown={(e) => {
+          if (e.key !== "Tab") return;
+          const items = ref.current?.querySelectorAll<HTMLElement>(
+            "button:not(:disabled), input, textarea",
+          );
+          if (!items?.length) return;
+          if (e.shiftKey && document.activeElement === items[0]) {
+            e.preventDefault();
+            items[items.length - 1].focus();
+          } else if (
+            !e.shiftKey &&
+            document.activeElement === items[items.length - 1]
+          ) {
+            e.preventDefault();
+            items[0].focus();
+          }
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+function eventSummary(event: StudioEvent) {
+  if (event.kind.startsWith("opencode.")) {
+    try {
+      const value = JSON.parse(event.message);
+      if (value.type === "text") return value.part?.text || "Agent response";
+      if (value.type === "tool_use")
+        return `${value.part?.tool || "Tool"}: ${value.part?.state?.status || "event"}`;
+      return `OpenCode · ${value.type.replaceAll("_", " ")}`;
+    } catch {
+      return event.message;
+    }
+  }
+  return event.message;
+}
+const pageDescriptions: Record<Exclude<Page, "Studio">, string> = {
+  "Studio World": "A cozy home for your Dev team and real infrastructure.",
+  "Room Chat": "Agent updates and conversations in your current room.",
+  Agents: "Your team and the agents you can add.",
+  Tasks: "From the first instruction to the final outcome.",
+  Logs: "A live record of what happens in your workspace.",
+  Connectors: "Models, execution tools and agent configuration.",
+};
+createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);

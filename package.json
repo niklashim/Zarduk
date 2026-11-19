@@ -1,0 +1,53 @@
+{
+  "name": "zarduk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k \"tsx watch apps/server/src/index.ts\" \"vite --config apps/web/vite.config.ts\"",
+    "build": "tsc --noEmit && vite build --config apps/web/vite.config.ts && tsc -p apps/server/tsconfig.build.json",
+    "start": "node --disable-warning=ExperimentalWarning dist/apps/server/src/index.js",
+    "worker": "node dist/apps/server/src/worker.js",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "check": "npm test && npm run build",
+    "docker:up": "npm run prepare:workspace && docker compose up --build -d",
+    "docker:down": "docker compose down",
+    "format": "prettier --write apps packages tests docs README.md package.json tsconfig.json compose.yaml *.config.ts",
+    "format:check": "prettier --check apps packages tests docs README.md package.json tsconfig.json compose.yaml *.config.ts",
+    "host:bridge": "node scripts/host-bridge.mjs",
+    "benchmark": "node scripts/benchmark-ollama.mjs",
+    "prepare:workspace": "node scripts/prepare-workspace.mjs",
+    "codex:login": "docker compose -f compose.yaml -f compose.codex.yaml exec codex codex -c 'cli_auth_credentials_store=\"file\"' login --device-auth",
+    "codex:status": "docker compose -f compose.yaml -f compose.codex.yaml exec codex codex login status",
+    "docker:codex": "npm run prepare:workspace && docker compose -f compose.yaml -f compose.codex.yaml up --build -d"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.0",
+    "@types/express": "^5.0.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "concurrently": "^9.1.0",
+    "prettier": "^3.10.1",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0",
+    "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

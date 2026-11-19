@@ -1,0 +1,317 @@
+import { useEffect, useState, useRef } from "react";
+import { GripVertical, Search, X } from "lucide-react";
+import type {
+  Organization,
+  AgentTemplate,
+} from "../../../packages/shared/src/organization.js";
+import {
+  agencyCategories,
+  agencyCategoryLabel,
+} from "../../../packages/shared/src/agency.js";
+import { studioRequest } from "./director.js";
+
+export function TemplateDrawer({
+  org,
+  templates,
+  departmentId,
+  onChanged,
+}: {
+  org: Organization;
+  templates: AgentTemplate[];
+  departmentId: string;
+  onChanged: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [targetRoom, setTargetRoom] = useState(departmentId);
+  const [page, setPage] = useState(0);
+  const [preview, setPreview] = useState<AgentTemplate>();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    previewHeading.current?.focus();
+  }, [preview?.id]);
+  useEffect(() => setTargetRoom(departmentId), [departmentId]);
+  useEffect(() => setPage(0), [search, category]);
+  const rooms = org.departments.filter((d) => !d.disabled);
+  const groups = Array.from(
+    new Set(templates.map((t) => agencyCategoryLabel(t.discipline))),
+  ).sort();
+  const matches = templates.filter(
+    (t) =>
+      (!category || agencyCategoryLabel(t.discipline) === category) &&
+      `${t.name} ${t.specialty} ${agencyCategoryLabel(t.discipline)} ${t.source?.path || ""}`
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
+  const pages = Math.max(1, Math.ceil(matches.length / 24));
+  const current = Math.min(page, pages - 1);
+  const purpose = Object.values(agencyCategories).find(
+    (c) => c.label === category,
+  )?.purpose;
+  const add = async (id: string, roomId: string) => {
+    const template = templates.find((t) => t.id === id);
+    const room = rooms.find((d) => d.id === roomId);
+    if (!template || !room || busy) return;
+    setBusy(true);
+    setNotice("");
+    setError("");
+    try {
+      await studioRequest("/org/instances", {
+        templateId: id,
+        departmentId: roomId,
+        name: template.name,
+      });
+      setNotice(
+        `Added ${template.name} to ${room.name} · read-only instance. No task started.`,
+      );
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="template-drawer" aria-label="Categorized agent library">
+      <div className="template-library-heading">
+        <div>
+          <h3>Agent library</h3>
+          <p>
+            {templates.length} reusable templates · drag to a room or add with a
+            button
+          </p>
+        </div>
+      </div>
+      <div className="template-library-filters">
+        <label className="org-search">
+          <Search size={15} />
+          <input
+            aria-label="Search agent templates"
+            placeholder="Find an agent or specialty…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <label>
+          Category
+          <select
+            aria-label="Agent template category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            <option value="">All categories</option>
+            {groups.map((g) => (
+              <option key={g} value={g}>
+                {g} (
+                {
+                  templates.filter(
+                    (t) => agencyCategoryLabel(t.discipline) === g,
+                  ).length
+                }
+                )
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Add agents to
+          <select
+            aria-label="Agent destination room"
+            value={targetRoom}
+            onChange={(e) => setTargetRoom(e.target.value)}
+          >
+            {rooms.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div
+        className="template-room-targets"
+        aria-label="Drop an agent into a room"
+      >
+        {rooms.map((d) => (
+          <button
+            key={d.id}
+            className={`template-room-target ${targetRoom === d.id ? "selected" : ""}`}
+            disabled={busy}
+            aria-label={`Drop agent into ${d.name}`}
+            onClick={() => setTargetRoom(d.id)}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              void add(
+                e.dataTransfer.getData("application/x-zarduk-template"),
+                d.id,
+              );
+            }}
+            data-room-drop={d.id}
+          >
+            <strong>{d.name}</strong>
+            <small>
+              {
+                org.instances.filter(
+                  (a) => a.departmentId === d.id && !a.removedAt,
+                ).length
+              }{" "}
+              agents · drop to add
+            </small>
+          </button>
+        ))}
+      </div>
+      {notice && (
+        <p role="status" className="template-notice">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="org-issues">
+          {error}
+        </p>
+      )}
+      <div className="template-results-heading">
+        <span>
+          {matches.length} matching templates{category ? ` · ${category}` : ""}
+        </span>
+        {purpose && <p>{purpose}</p>}
+      </div>
+      <div className="org-template-grid">
+        {matches.slice(current * 24, (current + 1) * 24).map((t) => (
+          <article
+            key={t.id}
+            data-agent-template={t.id}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData("application/x-zarduk-template", t.id);
+              e.dataTransfer.effectAllowed = "copy";
+            }}
+          >
+            <span className="template-category">
+              <GripVertical size={13} />
+              {agencyCategoryLabel(t.discipline)}
+            </span>
+            <h4>{t.name}</h4>
+            <p className="template-specialty">{t.specialty}</p>
+            <small>
+              {t.source ? "Agency Agents · MIT" : "Zarduk template"}
+              {t.importNotes?.length ? " · sanitized" : ""}
+            </small>
+            <div className="org-actions">
+              <button
+                className="button small"
+                onClick={async () => {
+                  setBusy(true);
+                  setError("");
+                  try {
+                    setPreview(
+                      await studioRequest<AgentTemplate>(
+                        `/org/templates/${encodeURIComponent(t.id)}`,
+                      ),
+                    );
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                aria-label={`Preview ${t.name}`}
+              >
+                Preview
+              </button>
+              <button
+                className="button small primary"
+                disabled={busy || !targetRoom}
+                onClick={() => void add(t.id, targetRoom)}
+                aria-label={`Add ${t.name} to room`}
+              >
+                Add to room
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+      {!matches.length && (
+        <p className="subtle">
+          No templates match. Try another category or search.
+        </p>
+      )}
+      <div className="template-pagination">
+        <button
+          className="button small"
+          disabled={current === 0}
+          onClick={() => setPage(current - 1)}
+        >
+          Previous templates
+        </button>
+        <span>
+          Page {current + 1} / {pages}
+        </span>
+        <button
+          className="button small"
+          disabled={current + 1 >= pages}
+          onClick={() => setPage(current + 1)}
+        >
+          Next templates
+        </button>
+      </div>
+      {preview && (
+        <section
+          className="template-local-preview"
+          aria-label="Imported template preview"
+        >
+          <header>
+            <h3 ref={previewHeading} tabIndex={-1}>
+              {preview.name}
+            </h3>
+            <button
+              className="icon-button"
+              aria-label="Close template preview"
+              onClick={() => setPreview(undefined)}
+            >
+              <X size={16} />
+            </button>
+          </header>
+          <p>{preview.specialty}</p>
+          <small>
+            {agencyCategoryLabel(preview.discipline)} · instruction profile ·
+            read-only default
+          </small>
+          {preview.importNotes?.map((n) => (
+            <p key={n} className="capability-note">
+              {n}
+            </p>
+          ))}
+          <pre>{preview.instructions}</pre>
+          {preview.source && (
+            <details>
+              <summary>Source & MIT license</summary>
+              <a
+                href={`${preview.source.repository}/blob/${preview.source.revision}/${preview.source.path}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {preview.source.path} · {preview.source.revision}
+              </a>
+              <pre>{preview.source.licenseText}</pre>
+            </details>
+          )}
+          <button
+            className="button primary"
+            disabled={busy}
+            onClick={() => void add(preview.id, targetRoom)}
+          >
+            Add previewed agent to room
+          </button>
+        </section>
+      )}
+    </section>
+  );
+}

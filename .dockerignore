@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.env
+data
+.local-projects
+test-results
+playwright-report
+dashboard_reference.png
+office.png
+
+workspace

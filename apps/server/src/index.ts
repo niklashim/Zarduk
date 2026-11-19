@@ -1,0 +1,41 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { gateway } from "./opencode-v2.js";
+import { config } from "./config.js";
+import { Store } from "./store.js";
+import { TaskManager } from "./tasks.js";
+import { createApp } from "./app.js";
+import { restoreLocalModel } from "./local-model.js";
+
+mkdirSync(config.dataDir, { recursive: true });
+const store = new Store(path.join(config.dataDir, "studio.sqlite"));
+restoreLocalModel(store);
+if (config.executionBackend === "opencode-v2") {
+  config.projects = await gateway("/projects");
+  const connection = await gateway("/connections");
+  if (connection.managerLocalModel) {
+    config.ollamaModel = connection.managerLocalModel;
+    config.opencodeModel = connection.managerLocalModel;
+  }
+}
+const tasks = new TaskManager(store);
+await tasks.recover();
+const { app, close } = createApp(store, tasks);
+const server = app.listen(config.port, config.host, () => {
+  console.log(`Studio V3: http://${config.host}:${config.port}`);
+  tasks.pump();
+});
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.on(signal, () => {
+    close();
+    void tasks
+      .shutdown()
+      .catch((error) => console.error("Worker shutdown:", error.message))
+      .finally(() => {
+        server.close(() => {
+          store.close();
+          process.exit(0);
+        });
+      });
+    setTimeout(() => process.exit(1), 10000).unref();
+  });

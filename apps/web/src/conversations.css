@@ -1,0 +1,177 @@
+.conversation-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+.room-chat {
+  overflow: hidden;
+}
+.room-chat .conversation-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 250px);
+}
+.conversation-main {
+  min-width: 0;
+}
+.conversation-log {
+  overflow-y: auto;
+  max-height: 280px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.room-chat .conversation-log {
+  height: clamp(280px, 53vh, 720px);
+  max-height: none;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 0;
+}
+.conversation-empty {
+  margin: 12px 0;
+}
+.conversation-post {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.conversation-post:last-child {
+  border-bottom: 0;
+}
+.conversation-reply {
+  padding-left: 12px;
+}
+.conversation-post-body {
+  min-width: 0;
+}
+.conversation-post .comment-avatar {
+  flex: 0 0 28px;
+}
+.conversation-post header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 9px;
+  align-items: baseline;
+}
+.conversation-post time {
+  color: var(--muted);
+  font-size: 11px;
+}
+.conversation-post p {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.conversation-post p svg {
+  vertical-align: text-bottom;
+}
+.conversation-post .text-button {
+  margin-top: 7px;
+}
+.conversation-tags,
+.conversation-suggestions,
+.conversation-screenshots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.conversation-tags > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--purple);
+  font-size: 12px;
+}
+.conversation-screenshots a {
+  display: grid;
+  gap: 3px;
+  max-width: 100%;
+  color: var(--muted);
+}
+.conversation-screenshots img {
+  max-width: min(100%, 440px);
+  max-height: 240px;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.conversation-composer {
+  padding-top: 10px;
+}
+.room-chat .conversation-composer {
+  border-top: 1px solid var(--border);
+  padding: 12px 20px 16px;
+}
+.conversation-composer label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.conversation-compose-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 7px;
+}
+.conversation-compose-row textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  resize: vertical;
+}
+.conversation-members {
+  border-left: 1px solid var(--border);
+  padding: 12px;
+}
+.conversation-members h3 {
+  margin: 4px 0 8px;
+  font-size: 14px;
+}
+.conversation-members button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.conversation-members button:hover,
+.conversation-members button[aria-pressed="true"] {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.conversation-members button svg {
+  color: var(--muted);
+}
+@media (max-width: 840px) {
+  .room-chat .conversation-layout {
+    display: block;
+  }
+  .conversation-members {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .conversation-members button {
+    width: auto;
+  }
+}

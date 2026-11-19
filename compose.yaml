@@ -1,0 +1,105 @@
+services:
+  studio:
+    build:
+      context: .
+      target: runtime
+    init: false
+    restart: unless-stopped
+    user: node
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-4310}:4310"
+    environment:
+      PROJECTS_ROOT: /projects-root
+      PROJECTS_SOURCE: ${PROJECTS_ROOT:-..}
+      EXECUTION_BACKEND: opencode-v2
+      HOST_BRIDGE_URL: http://host.docker.internal:4314
+      HOST_BRIDGE_TOKEN_FILE: /bridge/token
+      HOST: 0.0.0.0
+      PORT: 4310
+      DATA_DIR: /data
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
+      OPENCODE_MODEL: ${OPENCODE_MODEL:-qwen3.5:4b}
+      TASK_TIMEOUT_MS: ${TASK_TIMEOUT_MS:-600000}
+      ROUTER_CONTEXT: ${ROUTER_CONTEXT:-4096}
+      CODING_CONTEXT: ${CODING_CONTEXT:-16384}
+      CODING_OUTPUT: ${CODING_OUTPUT:-2048}
+      WORKER_URL: http://worker:4311
+      PROJECTS_JSON: '[{"id":"workspace","name":"Workspace","path":"/workspaces/main"}]'
+    volumes:
+      - studio-data:/data
+      - ${WORKSPACE_PATH:-./workspace}:/workspaces/main:ro
+      - ${PROJECTS_ROOT:-..}:/projects-root:ro
+      - ./data/host-bridge:/bridge:ro
+    depends_on:
+      worker:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4310/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+  worker:
+    build:
+      context: .
+      target: opencode
+    restart: unless-stopped
+    environment:
+      PROJECTS_ROOT: /projects-root
+      PROJECTS_SOURCE: ${PROJECTS_ROOT:-..}
+      EXECUTION_BACKEND: opencode-v2
+      HOST_BRIDGE_TOKEN_FILE: /bridge/token
+      WORKER_HOST: 0.0.0.0
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OPENCODE_MODEL: ${OPENCODE_MODEL:-qwen3.5:4b}
+      TASK_TIMEOUT_MS: ${TASK_TIMEOUT_MS:-600000}
+      CODING_CONTEXT: ${CODING_CONTEXT:-16384}
+      CODING_OUTPUT: ${CODING_OUTPUT:-2048}
+      PROJECTS_JSON: '[{"id":"workspace","name":"Workspace","path":"/workspaces/main"}]'
+    volumes:
+      - ${WORKSPACE_PATH:-./workspace}:/workspaces/main
+      - ${PROJECTS_ROOT:-..}:/projects-root
+      - ./data/host-bridge:/bridge:ro
+      - opencode-data:/oc-data
+    # No published worker port, Docker socket, or dashboard database.
+    # OpenCode subscription credentials stay in its private named volume.
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 2g
+    cpus: 2
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4311/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+  e2e:
+    profiles: [test]
+    build:
+      context: .
+      target: e2e
+    # Share the loopback interface so browser tests exercise localhost safeguards.
+    network_mode: service:studio
+    environment:
+      STUDIO_URL: http://127.0.0.1:4310
+    volumes:
+      - ./test-results:/app/test-results
+    depends_on:
+      studio:
+        condition: service_healthy
+volumes:
+  studio-data:
+  opencode-data:

@@ -6,7 +6,7 @@ export async function gateway<T = any>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  const token = (await readFile(config.bridgeTokenFile, "utf8")).trim();
+  const token = (await readFile(config.workerTokenFile(), "utf8")).trim();
   const response = await fetch(config.workerUrl + path, {
     method: body === undefined ? "GET" : "POST",
     headers: {

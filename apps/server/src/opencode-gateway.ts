@@ -1,3 +1,4 @@
+import { initializeWorkerToken } from "./worker-token.js";
 import express from "express";
 import { spawn } from "node:child_process";
 import {
@@ -24,7 +25,10 @@ import { checkpoint } from "./checkpoints.js";
 import { reviewedTaskMaxChars } from "./specialist-context.js";
 import { redactSecrets } from "../../../packages/shared/src/secrets.js";
 
-const token = readFileSync(config.bridgeTokenFile, "utf8").trim();
+const token = config.workerTokenDir
+  ? initializeWorkerToken(config.workerTokenDir)
+  : readFileSync(config.bridgeTokenFile, "utf8").trim();
+if (!token) throw new Error("Worker authentication token is empty.");
 const root = "/oc-data";
 const api = "http://127.0.0.1:4096";
 const basic = `Basic ${Buffer.from(`opencode:${token}`).toString("base64")}`;

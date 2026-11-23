@@ -3,7 +3,13 @@
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-const token = readFileSync("/bridge/token", "utf8").trim();
+import path from "node:path";
+const token = readFileSync(
+  process.env.WORKER_TOKEN_DIR
+    ? path.join(process.env.WORKER_TOKEN_DIR, "token")
+    : process.env.HOST_BRIDGE_TOKEN_FILE || "/bridge/token",
+  "utf8",
+).trim();
 const base = "http://127.0.0.1:4311";
 const headers = {
   Authorization: `Bearer ${token}`,

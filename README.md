@@ -26,6 +26,8 @@ workspace and its guidance files are created only where they’re missing.
 
 If you want to limit which projects the worker can reach, copy `.env.example` to `.env` before starting and set `PROJECTS_ROOT` to a dedicated directory of trusted projects.
 
+If you start the containers directly with `docker compose up --build -d`, the worker creates its authentication token in the private `worker-auth` volume on first boot. Studio reads it from a read-only mount. The npm startup command also prepares the workspace guidance files, Git repository, and optional host bridge. For an installation stuck on a missing `/bridge/token`, update the checkout and rerun `docker compose up --build -d`; existing Studio and OpenCode data volumes can stay in place.
+
 Use **Open project folder…** in the workspace dropdown to select an existing
 repository from the mounted project library. The default library is the parent
 directory of this repository. Projects stay in their original locations, and

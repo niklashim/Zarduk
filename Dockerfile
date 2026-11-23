@@ -35,7 +35,7 @@ WORKDIR /app
 COPY --from=build /app/package*.json ./
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-RUN mkdir -p /data && chown node:node /data
+RUN mkdir -p /data /worker-auth && chown node:node /data && chgrp node /worker-auth && chmod 2750 /worker-auth
 ENTRYPOINT ["/usr/bin/tini", "-g", "--"]
 CMD ["node", "--disable-warning=ExperimentalWarning", "dist/apps/server/src/index.js"]
 

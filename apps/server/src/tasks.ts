@@ -38,7 +38,7 @@ export class TaskManager {
     if (config.executionBackend === "opencode-v2")
       headers.set(
         "Authorization",
-        `Bearer ${(await readFile(config.bridgeTokenFile, "utf8")).trim()}`,
+        `Bearer ${(await readFile(config.workerTokenFile(), "utf8")).trim()}`,
       );
     const response = await fetch(this.workerUrl + path, {
       ...options,

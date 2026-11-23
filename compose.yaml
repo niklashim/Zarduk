@@ -15,6 +15,7 @@ services:
       PROJECTS_SOURCE: ${PROJECTS_ROOT:-..}
       EXECUTION_BACKEND: opencode-v2
       HOST_BRIDGE_URL: http://host.docker.internal:4314
+      WORKER_TOKEN_DIR: /worker-auth
       HOST_BRIDGE_TOKEN_FILE: /bridge/token
       HOST: 0.0.0.0
       PORT: 4310
@@ -30,6 +31,7 @@ services:
       PROJECTS_JSON: '[{"id":"workspace","name":"Workspace","path":"/workspaces/main"}]'
     volumes:
       - studio-data:/data
+      - worker-auth:/worker-auth:ro
       - ${WORKSPACE_PATH:-./workspace}:/workspaces/main:ro
       - ${PROJECTS_ROOT:-..}:/projects-root:ro
       - ./data/host-bridge:/bridge:ro
@@ -56,6 +58,7 @@ services:
       PROJECTS_ROOT: /projects-root
       PROJECTS_SOURCE: ${PROJECTS_ROOT:-..}
       EXECUTION_BACKEND: opencode-v2
+      WORKER_TOKEN_DIR: /worker-auth
       HOST_BRIDGE_TOKEN_FILE: /bridge/token
       WORKER_HOST: 0.0.0.0
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
@@ -69,6 +72,7 @@ services:
       - ${PROJECTS_ROOT:-..}:/projects-root
       - ./data/host-bridge:/bridge:ro
       - opencode-data:/oc-data
+      - worker-auth:/worker-auth
     # No published worker port, Docker socket, or dashboard database.
     # OpenCode subscription credentials stay in its private named volume.
     cap_drop: [ALL]
@@ -103,5 +107,6 @@ services:
       studio:
         condition: service_healthy
 volumes:
+  worker-auth:
   studio-data:
   opencode-data:

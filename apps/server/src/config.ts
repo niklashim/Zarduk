@@ -74,6 +74,12 @@ export const config = {
   bridgeUrl: localEndpoint(
     process.env.HOST_BRIDGE_URL || "http://127.0.0.1:4314",
   ),
+  workerTokenDir: process.env.WORKER_TOKEN_DIR,
+  workerTokenFile(): string {
+    return this.workerTokenDir
+      ? path.join(this.workerTokenDir, "token")
+      : this.bridgeTokenFile;
+  },
   bridgeTokenFile:
     process.env.HOST_BRIDGE_TOKEN_FILE ||
     path.resolve("data/host-bridge/token"),

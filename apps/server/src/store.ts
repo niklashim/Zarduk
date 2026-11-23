@@ -1,5 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { config } from "./config.js";
 import { canonicalDev } from "../../../packages/shared/src/devs.js";
 import { redactSecrets } from "../../../packages/shared/src/secrets.js";
 import type { StudioPlan } from "../../../packages/shared/src/types.js";
@@ -14,6 +16,15 @@ import {
   type TaskState,
 } from "../../../packages/shared/src/types.js";
 
+// Use the same predicate for the partial index and the polling query so only
+// completed standalone edits that might need QA occupy index entries.
+const reviewableEdit = `json_extract(data, '$.state') = 'completed'
+  AND json_extract(data, '$.epicId') IS NULL
+  AND json_extract(data, '$.intake.workflow') IS NOT 'single'
+  AND json_array_length(data, '$.changes') > 0
+  AND json_extract(data, '$.assignment.instanceName') IS NOT NULL
+  AND coalesce(json_extract(data, '$.assignment.baseRole'), '') NOT IN ('dev_manager', 'dev_qa')`;
+
 export class Store {
   db: DatabaseSync;
   onEvent?: (event: StudioEvent) => void;
@@ -22,6 +33,21 @@ export class Store {
     this.db
       .exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS task_reference_projects (
+        project_id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE
+      );
+      CREATE TABLE IF NOT EXISTS task_reference_counters (
+        project_id TEXT NOT NULL, kind TEXT NOT NULL, sequence INTEGER NOT NULL,
+        PRIMARY KEY(project_id, kind)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS tasks_reference ON tasks(json_extract(data, '$.reference'))
+        WHERE json_extract(data, '$.reference') IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS tasks_room ON tasks(json_extract(data, '$.projectId'), coalesce(nullif(json_extract(data, '$.departmentId'), ''), 'game'));
+      CREATE INDEX IF NOT EXISTS tasks_state ON tasks(json_extract(data, '$.state'));
+      CREATE INDEX IF NOT EXISTS tasks_epic_phase ON tasks(json_extract(data, '$.epic.phase'))
+        WHERE json_extract(data, '$.epic.phase') IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS tasks_reviewable_edits ON tasks(json_extract(data, '$.finishedAt'), json_extract(data, '$.assignment.instanceName'), id)
+        WHERE ${reviewableEdit};
       CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, kind TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS events_task ON events(task_id,id);
       CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -86,6 +112,55 @@ export class Store {
       }[]
     ).map((r) => JSON.parse(r.data));
   }
+  roomTasks(scope: { projectId: string; departmentId: string }): Task[] {
+    const rows = this.db
+      .prepare(
+        `SELECT data FROM tasks WHERE json_extract(data, '$.projectId') = ?
+       AND coalesce(nullif(json_extract(data, '$.departmentId'), ''), 'game') = ?
+       ORDER BY rowid DESC`,
+      )
+      .all(scope.projectId, scope.departmentId);
+    return rows.map((row) => JSON.parse(row.data as string));
+  }
+  tasksInStates(...states: TaskState[]): Task[] {
+    const rows = this.db
+      .prepare(
+        `SELECT data FROM tasks WHERE json_extract(data, '$.state') IN (${states.map(() => "?").join(",")})
+       ORDER BY rowid`,
+      )
+      .all(...states);
+    return rows.map((row) => JSON.parse(row.data as string));
+  }
+  nextIntake(): Task | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT data FROM tasks WHERE json_extract(data, '$.state') = 'draft'
+       AND json_extract(data, '$.intake.phase') IN ('queued','queued_preparation')
+       ORDER BY rowid LIMIT 1`,
+      )
+      .get();
+    return row && JSON.parse(row.data as string);
+  }
+  pendingEpics(): Task[] {
+    const rows = this.db
+      .prepare(
+        `SELECT data FROM tasks WHERE json_extract(data, '$.epic.phase') IN ('queued','working')
+       AND (json_extract(data, '$.epic.phase') = 'working' OR json_extract(data, '$.state') = 'draft')
+       ORDER BY rowid`,
+      )
+      .all();
+    return rows.map((row) => JSON.parse(row.data as string));
+  }
+  pendingDesignReviews(since: string) {
+    return this.db
+      .prepare(
+        `SELECT id, json_extract(data, '$.assignment.instanceName') AS name FROM tasks INDEXED BY tasks_reviewable_edits
+       WHERE ${reviewableEdit} AND json_extract(data, '$.finishedAt') >= ?
+       AND NOT EXISTS (SELECT 1 FROM conversation_posts WHERE id = 'qa:' || tasks.id)
+       ORDER BY tasks.rowid`,
+      )
+      .all(since) as { id: string; name: string }[];
+  }
   transaction<T>(write: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -104,24 +179,22 @@ export class Store {
       }[]
     ).map((r) => r.task_id);
   }
+  hideFromHistory(ids: string[]) {
+    const insert = this.db.prepare(
+      "INSERT OR IGNORE INTO cleared_task_history VALUES (?,?)",
+    );
+    const now = new Date().toISOString();
+    return ids.filter((id) => !!insert.run(id, now).changes);
+  }
   clearHistory(ids: string[]): string[] {
-    const allowed = new Set(ids),
-      cleared: string[] = [];
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const insert = this.db.prepare(
-        "INSERT OR IGNORE INTO cleared_task_history VALUES (?,?)",
-      );
-      for (const task of this.tasks()) {
-        if (!allowed.has(task.id) || !terminal.has(task.state)) continue;
-        if (insert.run(task.id, new Date().toISOString()).changes)
-          cleared.push(task.id);
-      }
-      this.db.exec("COMMIT");
-    } catch (e) {
-      this.db.exec("ROLLBACK");
-      throw e;
-    }
+    const allowed = new Set(ids);
+    const cleared = this.transaction(() =>
+      this.hideFromHistory(
+        this.tasks().flatMap((task) =>
+          allowed.has(task.id) && terminal.has(task.state) ? [task.id] : [],
+        ),
+      ),
+    );
     this.event(
       null,
       "history.cleared",
@@ -150,15 +223,76 @@ export class Store {
     );
     return restored;
   }
+  findTask(id: string): Task | undefined {
+    const row = this.db.prepare("SELECT data FROM tasks WHERE id=?").get(id);
+    return row && JSON.parse(row.data as string);
+  }
   task(id: string): Task {
-    const row = this.db.prepare("SELECT data FROM tasks WHERE id=?").get(id) as
-      { data: string } | undefined;
-    if (!row) throw Object.assign(new Error("Task not found"), { status: 404 });
-    return JSON.parse(row.data);
+    const task = this.findTask(id);
+    if (!task)
+      throw Object.assign(new Error("Task not found"), { status: 404 });
+    return task;
+  }
+  private nextReference(projectId: string, kind: "EPIC" | "TASK") {
+    const existing = this.db
+      .prepare("SELECT slug FROM task_reference_projects WHERE project_id=?")
+      .get(projectId) as { slug: string } | undefined;
+    let slug = existing?.slug;
+    if (!slug) {
+      const project = config.projects.find((item) => item.id === projectId);
+      const folder = project ? path.basename(project.path) : projectId;
+      const base =
+        folder
+          .normalize("NFKD")
+          .replace(/\p{M}/gu, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 64) || "project";
+      const insert = this.db.prepare(
+        "INSERT OR IGNORE INTO task_reference_projects VALUES (?,?)",
+      );
+      for (let suffix = 1; !slug; suffix++) {
+        insert.run(projectId, suffix === 1 ? base : `${base}-${suffix}`);
+        const row = this.db
+          .prepare(
+            "SELECT slug FROM task_reference_projects WHERE project_id=?",
+          )
+          .get(projectId) as { slug: string } | undefined;
+        slug = row?.slug;
+      }
+    }
+    const { sequence } = this.db
+      .prepare(
+        `INSERT INTO task_reference_counters VALUES (?,?,1)
+       ON CONFLICT(project_id,kind) DO UPDATE SET sequence=sequence+1 RETURNING sequence`,
+      )
+      .get(projectId, kind) as { sequence: number };
+    return `${kind}-${slug}-${String(sequence).padStart(3, "0")}`;
+  }
+  backfillTaskReferences() {
+    this.transaction(() => {
+      const rows = this.db
+        .prepare(
+          `SELECT id,data FROM tasks WHERE json_extract(data, '$.reference') IS NULL
+         ORDER BY json_extract(data, '$.createdAt'), rowid`,
+        )
+        .all() as { id: string; data: string }[];
+      const write = this.db.prepare("UPDATE tasks SET data=? WHERE id=?");
+      for (const row of rows) {
+        const task = JSON.parse(row.data) as Task;
+        task.reference = this.nextReference(
+          task.projectId,
+          task.epic ? "EPIC" : "TASK",
+        );
+        write.run(JSON.stringify(task), row.id);
+      }
+    });
   }
   create(
     input: Pick<TaskInput, "projectId" | "title" | "prompt" | "provider"> &
-      Partial<TaskInput>,
+      Partial<TaskInput> &
+      Pick<Task, "epic">,
     model: string,
     initialState: TaskState = "queued",
   ): Task {
@@ -184,6 +318,10 @@ export class Store {
           : input.executionTool || "opencode",
       schemaVersion: 3,
       id: randomUUID(),
+      reference: this.nextReference(
+        input.projectId,
+        input.epic ? "EPIC" : "TASK",
+      ),
       model,
       state: initialState,
       createdAt: now,
@@ -250,9 +388,13 @@ export class Store {
       >
     >,
   ) {
+    const current = this.task(id);
     const task = {
-      ...this.task(id),
+      ...current,
       ...patch,
+      ...(patch.epic && !current.epic
+        ? { reference: this.nextReference(current.projectId, "EPIC") }
+        : {}),
       ...(patch.error ? { error: redactSecrets(patch.error) } : {}),
       updatedAt: new Date().toISOString(),
     };
@@ -260,6 +402,32 @@ export class Store {
       .prepare("UPDATE tasks SET data=? WHERE id=?")
       .run(JSON.stringify(task), id);
     return task;
+  }
+  reopenEpic(id: string) {
+    return this.transaction(() => {
+      const task = this.task(id);
+      if (task.state !== "completed" || task.epic?.phase !== "closed")
+        throw Object.assign(new Error("Only closed epics can be reopened"), {
+          status: 409,
+        });
+      const reopened: Task = {
+        ...task,
+        state: "draft",
+        epic: { ...task.epic, phase: "awaiting_owner" },
+        finishedAt: null,
+        reviewState: "pending",
+        reviewedAt: undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      this.db
+        .prepare("UPDATE tasks SET data=? WHERE id=?")
+        .run(JSON.stringify(reopened), id);
+      this.db
+        .prepare("DELETE FROM cleared_task_history WHERE task_id=?")
+        .run(id);
+      this.event(id, "epic.reopened", "Owner reopened the epic for follow-up.");
+      return reopened;
+    });
   }
   transition(id: string, state: TaskState, message?: string) {
     const task = this.task(id);

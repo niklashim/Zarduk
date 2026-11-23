@@ -97,8 +97,7 @@ export class TaskManager {
     if (inference.busy) return;
     this.reconcileDependencies();
     const candidates = this.store
-      .tasks()
-      .reverse()
+      .tasksInStates("queued")
       .sort(
         (a, b) =>
           (b.priority ?? 50) - (a.priority ?? 50) ||
@@ -106,9 +105,7 @@ export class TaskManager {
       )
       .filter(
         (t) =>
-          t.state === "queued" &&
-          (t.provider === "local" ||
-            t.approvalDecision === "approved_execution"),
+          t.provider === "local" || t.approvalDecision === "approved_execution",
       )
       .slice(0, 100);
     if (!candidates.length) return;
@@ -148,12 +145,11 @@ export class TaskManager {
         !this.active &&
         !this.shuttingDown &&
         this.store
-          .tasks()
+          .tasksInStates("queued")
           .some(
             (t) =>
-              t.state === "queued" &&
-              (t.provider === "local" ||
-                t.approvalDecision === "approved_execution"),
+              t.provider === "local" ||
+              t.approvalDecision === "approved_execution",
           )
       ) {
         clearTimeout(this.wake);
@@ -243,14 +239,12 @@ export class TaskManager {
       });
   }
   reconcileDependencies() {
-    for (const task of this.store.tasks()) {
-      if (
-        !["queued", "waiting_dependency"].includes(task.state) ||
-        !task.dependencies?.length
-      )
-        continue;
+    for (const task of this.store
+      .tasksInStates("queued", "waiting_dependency")
+      .reverse()) {
+      if (!task.dependencies?.length) continue;
       const dependencies = task.dependencies.map((id) =>
-        this.store.tasks().find((t) => t.id === id),
+        this.store.findTask(id),
       );
       const ready = dependencies.every((d) => d?.state === "completed");
       if (ready && task.state === "waiting_dependency") {

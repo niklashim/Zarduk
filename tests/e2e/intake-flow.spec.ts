@@ -20,8 +20,12 @@ test("Studio submission stays visible through routing, specialist preparation, r
   );
   await page.route("**/api/studio/requests", (route) => {
     const input = route.request().postDataJSON();
+    expect(input.epic).toBeUndefined();
+    expect(input.workflow).toBeUndefined();
     task = {
-      ...before.tasks[0],
+      createdAt: new Date().toISOString(),
+      changes: [],
+      dependencies: [],
       id: "intake_ui_fixture",
       title: input.prompt,
       prompt: input.prompt,
@@ -74,8 +78,9 @@ test("Studio submission stays visible through routing, specialist preparation, r
     },
   );
   await page.goto("/");
+  await page.getByRole("checkbox", { name: "Review a plan first" }).check();
   await page
-    .getByRole("textbox", { name: "What should the team work on?" })
+    .getByRole("textbox", { name: "What should one specialist do?" })
     .fill("Prepare a focused UI improvement");
   await page.getByRole("button", { name: "Submit task", exact: true }).click();
   await expect(page.locator('[data-run-id="intake_ui_fixture"]')).toBeVisible();
@@ -277,4 +282,44 @@ test("Codex manager approval discloses what is sent and has a separate control",
     .getByRole("button", { name: "Approve Codex routing · openai/gpt-6.2-sol" })
     .click();
   await expect.poll(() => approvals).toBe(1);
+});
+
+test("Quick task completes one specialist tag and submits it directly", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const field = page.getByRole("textbox", {
+    name: "What should one specialist do?",
+  });
+  await field.fill("@");
+  const suggestions = page.getByLabel("Specialist mentions");
+  const first = suggestions.getByRole("button").first();
+  await expect(first).toBeVisible();
+  const name = (await first.innerText()).trim();
+  await field.press("Tab");
+  await expect(
+    page.getByRole("button", { name: `Remove mention of ${name}` }),
+  ).toBeVisible();
+  await expect(field).toHaveValue("");
+  const state = await (await page.request.get("/api/state")).json();
+  const selectedRoom = await page
+    .getByRole("combobox", { name: "Selected department", exact: true })
+    .inputValue();
+  const agent = state.organization.instances.find(
+    (a: { name: string; departmentId: string }) =>
+      a.name === name && a.departmentId === selectedRoom,
+  );
+  await field.fill("Move the toolbar");
+  await page.route("**/api/studio/requests", (route) =>
+    route.fulfill({ status: 409, json: { error: "Fixture captured" } }),
+  );
+  const sent = page.waitForRequest((request) =>
+    request.url().endsWith("/api/studio/requests"),
+  );
+  await page.getByRole("button", { name: "Submit task", exact: true }).click();
+  expect((await sent).postDataJSON()).toMatchObject({
+    specialistId: agent.id,
+    workflow: "single",
+    prompt: "Move the toolbar",
+  });
 });

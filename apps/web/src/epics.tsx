@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { ArrowUpLeft, Check, ClipboardList, MessageSquare } from "lucide-react";
+import {
+  ArrowUpLeft,
+  Check,
+  ClipboardList,
+  MessageSquare,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import type { StudioEvent, Task } from "../../../packages/shared/src/types.js";
 import { studioRequest } from "./director.js";
@@ -119,6 +126,7 @@ export function EpicDetails({
   archived,
   conversationReadOnly,
   openTask,
+  onDeleted,
   refresh,
   onError,
 }: {
@@ -128,6 +136,7 @@ export function EpicDetails({
   archived: boolean;
   conversationReadOnly: boolean;
   openTask: (id: string) => void;
+  onDeleted: () => void;
   refresh: () => void;
   onError: (error: string) => void;
 }) {
@@ -145,12 +154,16 @@ export function EpicDetails({
         "epic.ready",
         "epic.feedback",
         "epic.resumed",
+        "epic.reopened",
+        "epic.deleted",
         "task.completed",
       ].includes(event.kind),
   );
   const ownerReview = epic.phase === "awaiting_owner";
   const blocked = epic.phase === "blocked";
-  const decide = async (action: "close" | "resume" | "feedback") => {
+  const decide = async (
+    action: "close" | "reopen" | "resume" | "feedback" | "delete",
+  ) => {
     setBusy(true);
     try {
       await studioRequest(`/studio/epics/${task.id}/decision`, {
@@ -158,6 +171,7 @@ export function EpicDetails({
         ...(action === "feedback" ? { feedback: feedback.trim() } : {}),
       });
       setFeedback("");
+      if (action === "delete") onDeleted();
       refresh();
     } catch (error) {
       onError((error as Error).message);
@@ -185,6 +199,18 @@ export function EpicDetails({
         {!archived && task.state === "awaiting_approval" && (
           <CloudTaskControls task={task} onChange={refresh} onError={onError} />
         )}
+        {!conversationReadOnly &&
+          task.state === "completed" &&
+          epic.phase === "closed" && (
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => void decide("reopen")}
+            >
+              <RotateCcw size={15} /> Reopen epic
+            </button>
+          )}
         {!archived && (ownerReview || blocked) && (
           <form
             className="epic-review"
@@ -217,6 +243,17 @@ export function EpicDetails({
                   Resume epic
                 </button>
               )}
+              {blocked && !conversationReadOnly && (
+                <button
+                  type="button"
+                  className="button danger"
+                  disabled={busy}
+                  title="Cancel pending subtasks and remove the epic from Tasks. You can restore it from history."
+                  onClick={() => void decide("delete")}
+                >
+                  <Trash2 size={15} /> Delete epic
+                </button>
+              )}
               {ownerReview && (
                 <button
                   type="button"
@@ -232,8 +269,8 @@ export function EpicDetails({
         )}
       </section>
       <EpicConversation
-        id={task.id}
-        readOnly={conversationReadOnly}
+        epic={task}
+        readOnly={conversationReadOnly || epic.phase === "cancelled"}
         openTask={openTask}
       />
       <section aria-label="Epic task board">
@@ -286,6 +323,11 @@ export function EpicDetails({
                               onClick={() => openTask(child.id)}
                             >
                               <strong>{child.title}</strong>
+                              {child.reference && (
+                                <code className="task-reference">
+                                  {child.reference}
+                                </code>
+                              )}
                               <span>
                                 {child.assignment?.instanceName ||
                                   "Pending assignment"}
@@ -315,9 +357,12 @@ export function EpicDetails({
             <Comment
               key={event.id}
               author={
-                ["epic.feedback", "epic.resumed", "task.completed"].includes(
-                  event.kind,
-                )
+                [
+                  "epic.feedback",
+                  "epic.resumed",
+                  "epic.reopened",
+                  "task.completed",
+                ].includes(event.kind)
                   ? "You"
                   : event.kind === "epic.handoff"
                     ? "Studio"

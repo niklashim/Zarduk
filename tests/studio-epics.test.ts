@@ -206,10 +206,11 @@ it("returns specialist findings to the manager through QA and a fix before the o
       workerPrompts,
       nextDecision,
     }) => {
-      nextDecision(
-        first,
-        "Created the shield shader. QA should verify it at low light.",
-      );
+      const shaderReport =
+        "Created the shield shader. " +
+        "Detail. ".repeat(600) +
+        "QA should verify it at low light.";
+      nextDecision(first, shaderReport);
       const epic = await submit();
       expect(epic.epic?.phase).toBe("queued");
       expect((await submit()).id).toBe(epic.id);
@@ -253,9 +254,7 @@ it("returns specialist findings to the manager through QA and a fix before the o
       };
       nextDecision(check, "QA failed: the shader flashes at low light.");
       const shader = await run(0, first.task.title);
-      expect(shader.result).toBe(
-        "Created the shield shader. QA should verify it at low light.",
-      );
+      expect(shader.result).toBe(shaderReport);
       nextDecision(
         assign(
           "Fix low-light flash",
@@ -267,7 +266,10 @@ it("returns specialist findings to the manager through QA and a fix before the o
       );
       const qa = await run(1, check.task.title);
       expect(qa.agentInstanceId).toBe("studio_reviewer");
-      expect(reviewInputs[1]).toContain(shader.result);
+      const excerpt = JSON.parse(reviewInputs[1]).specialistReports[0].report;
+      expect(excerpt).toHaveLength(3000);
+      expect(excerpt).toMatch(/^Created the shield shader/);
+      expect(excerpt).toMatch(/QA should verify it at low light\.$/);
       nextDecision(
         assign(
           "Verify the fix",
@@ -312,9 +314,132 @@ it("returns specialist findings to the manager through QA and a fix before the o
         epic: { phase: "closed" },
       });
       expect((await owner({ action: "close" })).status).toBe(200);
+      const closed = store.task(epic.id);
+      const children = store.tasks().filter((task) => task.epicId === epic.id);
+      expect(closed.finishedAt).toBeTruthy();
+      expect(store.clearHistory([epic.id])).toEqual([epic.id]);
+      expect((await owner({ action: "reopen" })).status).toBe(200);
+      expect((await owner({ action: "reopen" })).status).toBe(200);
+      expect(store.task(epic.id)).toMatchObject({
+        state: "draft",
+        reviewState: "pending",
+        finishedAt: null,
+        epic: { ...closed.epic, phase: "awaiting_owner" },
+      });
+      expect(store.task(epic.id).reviewedAt).toBeUndefined();
+      expect(store.clearedTaskIds()).not.toContain(epic.id);
+      expect(store.tasks().filter((task) => task.epicId === epic.id)).toEqual(
+        children,
+      );
+      expect(
+        store
+          .events(0, epic.id)
+          .filter((event) => event.kind === "epic.reopened"),
+      ).toHaveLength(1);
+      expect(reviewInputs).toHaveLength(6);
+      nextDecision(ready);
+      expect(
+        (
+          await owner({
+            action: "feedback",
+            feedback: "Add the QA evidence to the reopened epic summary.",
+          })
+        ).status,
+      ).toBe(200);
+      await vi.waitFor(
+        () => expect(store.task(epic.id).epic?.phase).toBe("awaiting_owner"),
+        { timeout: 4000 },
+      );
+      expect(reviewInputs[6]).toContain(
+        "Add the QA evidence to the reopened epic summary.",
+      );
     },
   );
 }, 20000);
+
+it("deletes a blocked epic, cancels pending subtasks and preserves its history", async () => {
+  await fixture(async ({ store, post }) => {
+    const input = {
+      projectId: "workspace",
+      departmentId: "studio",
+      provider: "local",
+      prompt: "Build shader",
+    } as const;
+    const parent = store.create(
+      {
+        ...input,
+        title: "Build shader",
+        epic: {
+          requestId: crypto.randomUUID(),
+          phase: "awaiting_owner",
+          outline,
+          managerCodex: false,
+        },
+      },
+      "fixture",
+      "draft",
+    );
+    const decision = `/studio/epics/${parent.id}/decision`;
+    const remove = () => post(decision, { action: "delete" });
+    expect((await remove()).status).toBe(409);
+    store.patch(parent.id, { epic: { ...parent.epic!, phase: "blocked" } });
+    store.event(parent.id, "epic.blocked", "The manager needs owner input.");
+
+    const child = (title: string, state: Task["state"]) => {
+      const task = store.create({ ...input, title }, "fixture", state);
+      return store.patch(task.id, { epicId: parent.id });
+    };
+    const finished = store.patch(child("Implemented shader", "completed").id, {
+      result: "Shader ready",
+    });
+    const awaiting = child("Verify shader", "awaiting_approval");
+    const running = child("Active review", "running");
+    const unrelated = store.create(
+      { ...input, title: "Unrelated work" },
+      "fixture",
+      "awaiting_approval",
+    );
+
+    expect((await remove()).status).toBe(409);
+    expect(store.task(awaiting.id).state).toBe("awaiting_approval");
+    expect(store.clearedTaskIds()).not.toContain(parent.id);
+    store.transition(running.id, "cancelled");
+    for (let retry = 0; retry < 2; retry++) {
+      const response = await remove();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        id: parent.id,
+        reference: parent.reference,
+        state: "cancelled",
+        epic: { phase: "cancelled" },
+      });
+    }
+    expect(store.clearedTaskIds()).toEqual([parent.id]);
+    expect(store.task(awaiting.id).state).toBe("cancelled");
+    expect(store.task(finished.id)).toEqual(finished);
+    expect(store.task(unrelated.id)).toEqual(unrelated);
+    expect(
+      store
+        .events(0, parent.id)
+        .map((event) => event.kind)
+        .filter((kind) => kind.startsWith("epic.")),
+    ).toEqual(["epic.blocked", "epic.deleted"]);
+
+    expect(
+      (await post("/tasks/history/restore", { taskIds: [parent.id] })).status,
+    ).toBe(200);
+    expect(store.clearedTaskIds()).toEqual([]);
+    expect((await post(decision, { action: "resume" })).status).toBe(409);
+    expect(
+      (
+        await post(`/studio/epics/${parent.id}/messages`, {
+          id: crypto.randomUUID(),
+          content: "Start work again",
+        })
+      ).status,
+    ).toBe(409);
+  });
+});
 
 it("requires a fresh Codex approval for specialist reports and rejects stale approvals", async () => {
   await fixture(async ({ submit, store, post, nextDecision, reviewInputs }) => {

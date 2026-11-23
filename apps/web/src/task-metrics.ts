@@ -38,6 +38,7 @@ export function taskStateLabel(task: Task) {
       working: "Subtask in progress",
       awaiting_owner: "Ready for your review",
       blocked: "Epic needs attention",
+      cancelled: "Epic cancelled",
       closed: "Epic closed",
     }[task.epic.phase];
   if (task.intake && task.state === "draft")

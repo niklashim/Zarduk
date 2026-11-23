@@ -16,8 +16,12 @@ test("header mode persists and is captured by each durable submission without st
   );
   await page.route("**/api/studio/requests", (route) => {
     const input = route.request().postDataJSON();
+    expect(input.workflow).toBe("single");
+    expect(input.epic).toBeUndefined();
     const task = {
-      ...before.tasks[0],
+      createdAt: new Date().toISOString(),
+      changes: [],
+      dependencies: [],
       id: `header_fixture_${submitted.length}`,
       title: input.prompt,
       prompt: input.prompt,
@@ -40,6 +44,10 @@ test("header mode persists and is captured by each durable submission without st
     return route.fulfill({ status: 202, json: task });
   });
   await page.goto("/");
+  const epicDraft = page.getByRole("textbox", {
+    name: "What should the team deliver?",
+  });
+  await epicDraft.fill("Keep this epic draft while submitting a quick task");
   const selector = page.getByRole("radiogroup", { name: "Execution mode" });
   for (const [label, mode] of [
     ["Ollama", "local"],
@@ -50,8 +58,11 @@ test("header mode persists and is captured by each durable submission without st
       .getByRole("navigation")
       .getByRole("button", { name: "Studio", exact: true })
       .click();
+    await expect(epicDraft).toHaveValue(
+      "Keep this epic draft while submitting a quick task",
+    );
     await page
-      .getByRole("textbox", { name: "What should the team work on?" })
+      .getByRole("textbox", { name: "What should one specialist do?" })
       .fill(`${label} durable fixture`);
     await page
       .getByRole("button", { name: "Submit task", exact: true })

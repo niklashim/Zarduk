@@ -2,7 +2,7 @@
 
 Zarduk is a local-first workspace for coordinating AI agents across coding,
 design, research, and QA. Give each studio a team and a project folder, submit
-work as an epic, and follow assignments, approvals, and results from the
+single tasks or multi-stage epics, and follow assignments, approvals, and results from the
 dashboard, the pixel office, or Room Chat.
 
 ![Studio World showing a demo team, task board, and Ollama and OpenCode stations](docs/screenshots/studio-world.png)
@@ -11,9 +11,9 @@ dashboard, the pixel office, or Room Chat.
 
 You’ll need Docker Desktop, Node.js 24 or newer, Git, and Ollama running on your
 host with a tool-capable model installed. The default model is `qwen3.5:4b`.
-Pick an installed model from the Ollama selector in the header.
+If you are starting with an empty Ollama installation, run `ollama pull qwen3.5:4b` on the host. You can choose another installed model in the header.
 
-Start the stack from the repository root.
+Clone the repository or extract a source archive, then run this from its root. Docker installs the application dependencies during the build.
 
 ```sh
 npm run docker:up
@@ -23,6 +23,8 @@ Open **http://127.0.0.1:4310**. Startup prepares `workspace/`, initializes its
 Git working tree if needed, and builds and starts the Studio and OpenCode
 containers. The Studio interface is available on loopback. The default
 workspace and its guidance files are created only where they’re missing.
+
+If you want to limit which projects the worker can reach, copy `.env.example` to `.env` before starting and set `PROJECTS_ROOT` to a dedicated directory of trusted projects.
 
 Use **Open project folder…** in the workspace dropdown to select an existing
 repository from the mounted project library. The default library is the parent
@@ -34,15 +36,15 @@ each task keeps the room and workspace selected when it was submitted.
 These screenshots use a demo workspace. The tasks, chat, and connection
 statuses illustrate the interface.
 
-| Section          | What you can do there                                                               |
-| ---------------- | ----------------------------------------------------------------------------------- |
-| **Studio**       | Submit an epic and see current work, active agents, and the queue.                  |
-| **Studio World** | Inspect agents, the task board, approvals, and model connections in a pixel office. |
-| **Room Chat**    | Follow agent updates, tag teammates, and ask the Project Manager to hand off work.  |
-| **Agents**       | Manage room members, browse templates, and configure models and instructions.       |
-| **Tasks**        | Work through the epic board, review plans, approve runs, and inspect results.       |
-| **Logs**         | Filter execution events and follow assignments, errors, and file changes.           |
-| **Connectors**   | Choose the Ollama and manager defaults, connect Codex, and review diagnostics.      |
+| Section          | What you can do there                                                              |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| **Studio**       | Submit a task or epic and filter current work by status or review needs.           |
+| **Studio World** | Inspect agents and model stations, review pending work, and read finished reports. |
+| **Room Chat**    | Follow agent updates, tag teammates, and ask the Project Manager to hand off work. |
+| **Agents**       | Manage room members, browse templates, and configure models and instructions.      |
+| **Tasks**        | Work through the epic board, review plans, approve runs, and inspect results.      |
+| **Logs**         | Filter execution events and follow assignments, errors, and file changes.          |
+| **Connectors**   | Select guided setup for OpenCode, Codex, Claude task briefs, or local Ollama.      |
 
 ### Room Chat
 
@@ -50,17 +52,22 @@ statuses illustrate the interface.
 
 Room Chat follows the selected room and workspace. Agents post when work starts
 and finishes, and the feed shows reports, approvals, and screenshots captured
-with available project tools. Completed standalone UX or UI changes can trigger
+with available project tools. Outside the single-task workflow, completed standalone UX or UI changes can trigger
 a QA handoff when an eligible reviewer is in the room.
 
-- Type **@** or choose a teammate from **Room members** to send them a task.
+- Type **@** and press **Tab** to complete an agent name, or choose a teammate
+  from **Room members** to send them a task.
   Eligible low-risk local read-only work can enter the execution queue directly.
-  Hosted or writable work goes through the existing preparation and approval flow.
+  Hosted or writable standalone chat assignments use the single-task approval flow.
 - Tag the **Project Manager** to ask for a status update or request a handoff.
   An explicit instruction such as “Assign the checkout review to Evidence
-  Collector” creates a task for preparation. The manager can use recent
+  Collector” creates a task for scope review. The manager can use recent
   messages to resolve a follow-up and can attach work to an available epic stage.
-- Open **View task** from the reply to inspect the plan and approve execution.
+- Epics and tasks have separate ID sequences for each project folder, such as
+  `EPIC-the_room-001` and `TASK-the_room-003`. Type **#** followed by an epic
+  title or ID and press **Tab** to insert a link. Typing `epic-1` also refers to
+  epic `001` in the current room and workspace. Try “How is epic-1 going?”
+- Open **View task** from the reply to inspect the scope and approve execution.
   Manager replies show the model that answered.
 
 ### More screenshots
@@ -96,16 +103,24 @@ a QA handoff when an eligible reviewer is in the room.
 <details>
 <summary>Connectors and model settings</summary>
 
-![Connectors page showing the OpenCode connection, manager model selection, and Ollama diagnostics](docs/screenshots/connectors.png)
+![Provider setup cards and OpenCode worker settings on a fresh installation](docs/screenshots/connectors.png)
 
 </details>
+
+## Choose a workflow
+
+In Studio, expand **Which workflow should I use?** for a short guide. Under **Current work**, select **Needs review** to find pending approvals and epics awaiting sign-off. Open a standalone task in **Tasks** to read its specialist report.
+
+Use the **Quick task** panel for a focused request such as “Move the toolbar below the title.” Type **@** and choose a specialist with **Tab** or a click to assign the task directly. Without a tag, the manager assigns one specialist. Review the original request and permissions, then the specialist makes the change and checks it in the same run. This skips the separate planning call and automatic QA ticket. You can still request a second opinion in Room Chat.
+
+Select **Review a plan first** to review proposed steps and validation before execution. Use the **Epic** panel for work that needs coordinated assignments and manager review between stages.
 
 ## Run and review an epic
 
 1. Choose **Auto**, **Ollama**, or **Cloud** in the header. Auto follows the
    routing policy and agent preferences. Ollama keeps specialist inference
    local. Cloud requests a run through the connected Codex subscription.
-2. Enter the goal in **Studio** and click **Submit task**. The Project Manager
+2. In Studio’s **Epic** panel, enter the goal and click **Start epic**. The Project Manager
    outlines the stages and assigns the first specialist. The specialist
    prepares a plan locally.
 3. Open the subtask in **Tasks** and review its plan and scope. Approve the
@@ -115,7 +130,11 @@ a QA handoff when an eligible reviewer is in the room.
    **Message the Project Manager** section, ask questions about progress or
    request another assignment while an eligible stage is open.
 5. When the manager requests final review, choose **Approve and close epic**
-   or send feedback to continue. For standalone work, use **Tasks → New task**.
+   or send feedback to continue. Use **Reopen epic** on a closed epic to send
+   more feedback. For standalone work, use **Tasks → New task**.
+6. On an epic marked **Needs attention**, choose **Delete epic** to remove it
+   from Tasks and cancel its pending subtasks. **Restore history** lets you
+   review the cancelled epic, its completed work, and its logs.
 
 Zarduk runs one specialist at a time across studios. Approved tasks wait for
 the shared worker slot and start when eligible. A manager using the configured
@@ -156,17 +175,19 @@ retain their original assignment snapshots.
 Profiles guide agent behavior. Tool access, image or audio generation, and
 validation capabilities come from the configured runtime and providers.
 
-## Configure models and Codex
+## Configure model providers
 
 The header’s execution mode controls specialist tasks. The **Project Manager**
 setting in **Connectors** selects Ollama or an available free hosted manager.
 Enable **Use Ollama when the free manager is rate limited** to allow local
 fallback during a provider cooldown.
 
-To connect Codex, open **Connectors**, sign in to your ChatGPT subscription
+To connect Codex, open **Connectors → Codex**, sign in to your ChatGPT subscription
 through OpenCode, and select **Enable approved Codex tasks**. OpenCode keeps
 its connection credentials in the private `opencode-data` Docker volume and
 uses its own sign-in.
+
+For an optional Claude task brief, set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` in `.env` and run `docker compose up -d studio`. Open **Connectors → Claude** to check model access. Generating a brief sends the text you enter to Anthropic. Open the result in the task editor to choose a specialist and review it before submission.
 
 In **Studio World**, inspect a manager and open **Agent model**:
 
@@ -185,29 +206,35 @@ uses Ollama, including before a hosted specialist run.
 
 Copy [`.env.example`](.env.example) to `.env` to customize the Compose setup.
 
-| Variable                            | Default                             | Purpose                                        |
-| ----------------------------------- | ----------------------------------- | ---------------------------------------------- |
-| `STUDIO_PORT`                       | `4310`                              | Loopback port for the interface                |
-| `WORKSPACE_PATH`                    | `./workspace`                       | Default workspace mounted by Compose           |
-| `PROJECTS_ROOT`                     | `..`                                | Project library available in the folder picker |
-| `OLLAMA_URL`                        | `http://host.docker.internal:11434` | Local Ollama endpoint from Docker              |
-| `OLLAMA_MODEL` / `OPENCODE_MODEL`   | `qwen3.5:4b`                        | Default local models                           |
-| `ROUTER_CONTEXT` / `CODING_CONTEXT` | `4096` / `16384`                    | Requested context budgets                      |
-| `CODING_OUTPUT`                     | `2048`                              | Coding output budget                           |
-| `TASK_TIMEOUT_MS`                   | `600000`                            | Whole-task timeout                             |
+| Variable                                | Default                             | Purpose                                        |
+| --------------------------------------- | ----------------------------------- | ---------------------------------------------- |
+| `STUDIO_PORT`                           | `4310`                              | Loopback port for the interface                |
+| `WORKSPACE_PATH`                        | `./workspace`                       | Default workspace mounted by Compose           |
+| `PROJECTS_ROOT`                         | `..`                                | Project library available in the folder picker |
+| `OLLAMA_URL`                            | `http://host.docker.internal:11434` | Local Ollama endpoint from Docker              |
+| `OLLAMA_MODEL` / `OPENCODE_MODEL`       | `qwen3.5:4b`                        | Default local models                           |
+| `ROUTER_CONTEXT` / `CODING_CONTEXT`     | `4096` / `16384`                    | Requested context budgets                      |
+| `CODING_OUTPUT`                         | `2048`                              | Coding output budget                           |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | Unset                               | Optional Claude task briefs                    |
+| `TASK_TIMEOUT_MS`                       | `600000`                            | Whole-task timeout                             |
 
 Tasks, conversations, plans, agents, and instruction revisions persist in the
 `studio-data` volume. `npm run docker:down` stops the stack and preserves those
 volumes. Local workspaces, environment overrides, credentials, and raw
 verification captures are excluded by [`.gitignore`](.gitignore).
 
+## Sharing a checkout
+
+Share the Git repository link or a source archive of the commit you want to send. Each installation creates its own workspace, database, and bridge token. To review exactly what will ship, use `git status --short --untracked-files=all` before committing, then `git ls-tree -r --name-only HEAD`. To export that commit, run `git archive --format=zip --output=../zarduk-source.zip HEAD`. A zip of the whole working folder also includes local files that Git ignores.
+
 ## Development and troubleshooting
 
 ```sh
 npm ci
 npm run check
-docker compose --profile test run --build --rm e2e
 ```
+
+The browser suite exercises task creation, approvals, and configuration. Run it against a disposable Studio workspace and Docker volumes. Some checks require specific model or account fixtures. See [development setup](docs/DEVELOPMENT.md).
 
 - If Ollama appears offline, check installed models with
   `curl http://127.0.0.1:11434/api/tags` from the host.
@@ -218,6 +245,4 @@ docker compose --profile test run --build --rm e2e
   under **Connectors**.
 - For an unexpected task state, check **Logs** or run `docker compose logs -f studio`.
 
-[Development setup](docs/DEVELOPMENT.md) ·
-[Implementation history](docs/v3/implementation-status.md) ·
-[Archived native Godot setup](docs/legacy/godot/README.md)
+[Development setup](docs/DEVELOPMENT.md)

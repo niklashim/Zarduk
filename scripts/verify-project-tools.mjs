@@ -9,7 +9,7 @@ const name = `project-tools-check-${stamp}`;
 const folder = path.resolve("workspace", name);
 const roomId = `tools_check_${stamp}`;
 let project, instance, task;
-const evidence = path.resolve("docs/v3/evidence/project-flow");
+const evidence = path.resolve("test-results/project-flow");
 await fs.mkdir(evidence, { recursive: true });
 async function api(url, body) {
   const r = await fetch(

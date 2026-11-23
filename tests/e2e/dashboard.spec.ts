@@ -80,7 +80,7 @@ test("dashboard connects to real backend, task editor is accessible, and navigat
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "New task", exact: true }),
+    page.getByRole("heading", { name: "Quick task", exact: true }),
   ).toBeVisible();
   await expect(page.getByLabel("Studio activity")).toBeVisible();
   await page
@@ -125,7 +125,7 @@ for (const size of [
     await page.setViewportSize(size);
     await page.goto("/");
     await expect(
-      page.getByRole("heading", { name: "New task", exact: true }),
+      page.getByRole("heading", { name: "Quick task", exact: true }),
     ).toBeVisible();
     await expect(page.getByLabel("Studio activity")).toBeVisible();
     await expect
@@ -135,12 +135,24 @@ for (const size of [
         ),
       )
       .toBe(true);
+    const quickTask = await page
+      .getByRole("heading", { name: "Quick task", exact: true })
+      .boundingBox();
+    const epic = await page
+      .getByRole("heading", { name: "Epic", exact: true })
+      .boundingBox();
+    if (size.width > 760) {
+      expect(epic!.x).toBeGreaterThan(quickTask!.x);
+      expect(epic!.y).toBe(quickTask!.y);
+    } else {
+      expect(epic!.y).toBeGreaterThan(quickTask!.y);
+    }
     if (size.width < 650) {
       const chat = await page
-        .getByRole("heading", { name: "New task", exact: true })
+        .getByRole("heading", { name: "Quick task", exact: true })
         .boundingBox();
       const input = await page
-        .getByRole("textbox", { name: "What should the team work on?" })
+        .getByRole("textbox", { name: "What should one specialist do?" })
         .boundingBox();
       expect(input!.y - chat!.y).toBeLessThan(650);
       await expect(

@@ -16,9 +16,30 @@
   --border: #303044;
   --surface: #14141f;
 }
-.routing-panel {
-  margin-bottom: 18px;
+.studio-composers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
 }
+@media (max-width: 760px) {
+  .studio-composers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.routing-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.routing-actions label {
+  margin-right: auto;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
 .routing-content {
   padding: 16px 18px;
 }
@@ -30,6 +51,7 @@
 }
 .routing-input {
   display: flex;
+  flex-direction: column;
   gap: 12px;
   align-items: stretch;
 }
@@ -45,7 +67,7 @@
   line-height: 1.6;
 }
 .routing-input button {
-  min-width: 160px;
+  min-width: 100px;
 }
 .routing-definition {
   font-size: 10px;
@@ -1539,6 +1561,26 @@ main {
   background: #2e223d;
   border-color: #4b365e;
 }
+.task-detail-panel > .panel-head {
+  display: grid;
+  gap: 8px;
+}
+.task-detail-panel > .panel-head h2 {
+  align-items: flex-start;
+  margin-right: 0;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.task-detail-panel > .panel-head h2 svg {
+  flex-shrink: 0;
+}
+.task-detail-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .run-detail {
   padding: 20px;
 }
@@ -2688,30 +2730,79 @@ main {
   display: grid;
   gap: 20px;
 }
-.studio-metrics {
+.workflow-help {
+  border-block: 1px solid var(--border);
+  color: var(--muted);
+  padding: 10px 2px;
+}
+.chat-help > summary,
+.workflow-help > summary {
+  cursor: pointer;
+  width: fit-content;
+  color: #cbb9df;
+  font-size: 13px;
+}
+.chat-help p {
+  color: var(--muted);
+  max-width: 65ch;
+  line-height: 1.6;
+}
+.workflow-help dl {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 16px;
+  margin: 14px 0 4px;
 }
-.studio-metrics > div {
-  background: var(--panel, #211c31);
-  border: 1px solid #ffffff0c;
-  border-radius: 12px;
-  padding: 16px 20px;
-  display: grid;
-  gap: 6px;
-}
-.studio-metrics span {
-  color: #aaa0bd;
-  font-size: 12px;
-}
-.studio-metrics strong {
-  font-size: 26px;
+.workflow-help dt,
+.specialist-report h3,
+.approval-instruction h3 {
+  color: #ece6f3;
+  font-size: 13px;
   font-weight: 600;
 }
-.studio-metrics small {
-  font-size: 11px;
-  color: #968ba9;
+.workflow-help dd {
+  margin: 5px 0 0;
+  line-height: 1.6;
+}
+.work-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.work-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #c5bace;
+  cursor: pointer;
+}
+.work-filters button:hover,
+.work-filters button[aria-pressed="true"] {
+  background: #372a49;
+  border-color: #69527e;
+  color: #f2e8ff;
+}
+.work-filters span {
+  font-variant-numeric: tabular-nums;
+}
+.specialist-report pre {
+  font: inherit;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30rem;
+  overflow: auto;
+  margin: 0;
+}
+.specialist-report {
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--border);
 }
 .simple-agent-grid {
   display: grid;
@@ -2776,12 +2867,6 @@ main {
   margin-bottom: 22px;
 }
 @media (max-width: 650px) {
-  .studio-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .studio-metrics > div {
-    padding: 14px;
-  }
   .simple-agent-grid {
     padding: 12px;
     grid-template-columns: minmax(0, 1fr);
@@ -2988,4 +3073,42 @@ select[aria-label="Project tool access"] {
   color: #d8cce5;
   padding: 8px;
   font-size: 12px;
+}
+
+.connector-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 0.65rem;
+}
+.connector-options button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 0.6rem;
+  align-items: center;
+  text-align: left;
+  padding: 0.85rem;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  cursor: pointer;
+}
+.connector-options button[aria-pressed="true"] {
+  background: #302640;
+  border-color: #b195da;
+}
+.connector-options small {
+  grid-column: 1/-1;
+  color: var(--muted, #b2adbc);
+}
+.connector-guides ol {
+  padding-left: 1.4rem;
+  line-height: 1.6;
+}
+.connector-guides code {
+  overflow-wrap: anywhere;
+}
+.connector-guides textarea {
+  width: 100%;
+  min-height: 5rem;
 }

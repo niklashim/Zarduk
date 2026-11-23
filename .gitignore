@@ -4,14 +4,16 @@ dist/
 # Local configuration and credentials
 .env
 .env.*
-!.env.example
-!.env.*.example
+!/.env.example
 .envrc
-/.codex/
-/.aws/
-/.ssh/
-/.config/opencode/
-/.local/share/opencode/
+.codex/
+.aws/
+.ssh/
+.kube/
+.claude/
+**/.config/opencode/
+**/.local/share/opencode/
+.npmrc
 /config/opencode-host-v2.json
 .netrc
 auth.json
@@ -32,3 +34,9 @@ test-results/
 /docs/v3/evidence/
 *.sqlite*
 .DS_Store
+
+# Machine-specific overrides and tool output
+compose.override.y*ml
+*.log
+coverage/
+*.tsbuildinfo

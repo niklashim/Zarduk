@@ -86,7 +86,7 @@ test("Studio World exposes configured agents, live infrastructure and manager co
       name: "Studio World inspector",
       exact: true,
     }),
-  ).toContainText("persistent queue");
+  ).toContainText("Current");
   await page
     .getByRole("button", { name: "Close Studio World inspector" })
     .click();
@@ -95,9 +95,9 @@ test("Studio World exposes configured agents, live infrastructure and manager co
     fullPage: true,
   });
   expect(errors).toEqual([]);
-  await page.getByRole("button", { name: "Talk to the Director" }).click();
+  await page.getByRole("button", { name: "Create a task" }).click();
   await expect(
-    page.getByRole("heading", { name: "New task", exact: true }),
+    page.getByRole("heading", { name: "Quick task", exact: true }),
   ).toBeVisible();
 });
 
@@ -190,6 +190,14 @@ test("World remains accessible at phone widths with reduced motion", async ({
     ),
   ).toBe(true);
 
+  const jumps = page.getByRole("group", { name: "Map shortcuts" });
+  const map = page.locator("#studio-office-map");
+  await jumps.getByRole("button", { name: "Server room" }).click();
+  await expect
+    .poll(() => map.evaluate((node) => node.scrollLeft))
+    .toBeGreaterThan(0);
+  await jumps.getByRole("button", { name: "Office" }).click();
+  await expect.poll(() => map.evaluate((node) => node.scrollLeft)).toBe(0);
   await page
     .getByRole("button", { name: `${reviewer.name} details`, exact: true })
     .click();
@@ -206,4 +214,109 @@ test("World remains accessible at phone widths with reduced motion", async ({
     path: "test-results/studio-world-phone.png",
     fullPage: true,
   });
+});
+
+test("World review shortcut, history reports and on-demand logs preserve board navigation", async ({
+  page,
+  request,
+}) => {
+  const state = await (await request.get("/api/state")).json();
+  const room = state.organization.departments.find(
+    (room: { id: string }) => room.id === "studio",
+  );
+  const base = {
+    projectId: room.projectId,
+    departmentId: room.id,
+    title: "Fixture",
+    provider: "local",
+    model: "fixture",
+    prompt: "Review the toolbar",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    changes: [],
+    dependencies: [],
+  };
+  const completed = {
+    ...base,
+    id: "world_done",
+    state: "completed",
+    title: "Toolbar check",
+    result: "Keyboard navigation passed.",
+  };
+  const epic = {
+    ...base,
+    id: "world_review",
+    state: "draft",
+    title: "Toolbar epic",
+    epic: {
+      phase: "awaiting_owner",
+      outline: ["Check"],
+      summary: "Ready for sign-off",
+    },
+  };
+  const queued = {
+    ...base,
+    id: "world_queue",
+    state: "queued",
+    title: "Another task",
+  };
+  await page.route("**/api/state", (route) =>
+    route.fulfill({ json: { ...state, tasks: [epic, queued, completed] } }),
+  );
+  let logReads = 0;
+  await page.route("**/api/tasks/world_done/events", (route) => {
+    logReads++;
+    return route.fulfill({
+      json: [
+        {
+          id: 10,
+          taskId: completed.id,
+          createdAt: base.createdAt,
+          kind: "run.completed",
+          message: "Check finished",
+        },
+      ],
+    });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Studio World", exact: true })
+    .click();
+  const shortcut = page.getByRole("button", {
+    name: "Needs review · 1",
+    exact: true,
+  });
+  await shortcut.click();
+  const inspector = page.getByRole("complementary", {
+    name: "Studio World inspector",
+  });
+  await expect(
+    inspector.getByRole("button", { name: /Toolbar epic/ }),
+  ).toBeVisible();
+  await expect(
+    inspector.getByRole("button", { name: /Another task/ }),
+  ).toHaveCount(0);
+  await inspector.getByRole("button", { name: "Current · 2" }).click();
+  await expect(
+    inspector.getByRole("button", { name: /Another task/ }),
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: "History · 1" }).click();
+  await inspector.getByRole("button", { name: /Toolbar check/ }).click();
+  await expect(
+    inspector.getByRole("region", { name: "Specialist report" }),
+  ).toHaveText(/Keyboard navigation passed/);
+  expect(logReads).toBe(0);
+  await inspector.getByText("Recent task events", { exact: true }).click();
+  await expect(inspector.getByLabel("Dev recent logs")).toContainText(
+    "Check finished",
+  );
+  expect(logReads).toBe(1);
+  await inspector.getByRole("button", { name: /Back to task board/ }).click();
+  await expect(
+    inspector.getByRole("button", { name: "History · 1" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(inspector).toHaveCount(0);
+  await expect(shortcut).toBeFocused();
 });

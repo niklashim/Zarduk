@@ -1,35 +1,35 @@
 # Development
 
-Normal operation and full browser verification run in Docker; macOS hosts Ollama.
-For native TypeScript watch mode with the Docker worker, save this override:
+Run `npm ci` and `npm run check` from the repository root with Node.js 24 or newer. This runs the unit and integration tests, type-checks the app, and builds the web and server bundles in `dist/`. To use the default OpenCode integration, start both services with `npm run docker:up`.
 
-```yaml
-# /tmp/studio-dev.yaml
-services:
-  worker:
-    ports:
-      - "127.0.0.1:4311:4311"
-```
+For UI development against a running Docker Studio, run `npx vite --config apps/web/vite.config.ts`. Open **http://127.0.0.1:5173**. Its API proxy points to the Studio on port 4310, so edits and task submissions use that Studio’s real data.
+
+## Browser verification
+
+Use a separate checkout, a disposable project library, and a separate Compose project for browser tests. The suite includes tests that submit tasks and modify settings. From the disposable checkout on a Docker Desktop host:
 
 ```sh
-docker compose -f compose.yaml -f /tmp/studio-dev.yaml up -d worker
-docker compose stop studio
-PROJECTS_JSON='[{"id":"sandbox","name":"Godot Sandbox","path":"/absolute/path/to/this/repo/sandbox"}]' npm run dev
+mkdir -p workspace
+export COMPOSE_PROJECT_NAME=zarduk-check STUDIO_PORT=4320 PROJECTS_ROOT=./workspace WORKSPACE_PATH=./workspace
+npm run docker:up
+docker compose --profile test run --build --rm e2e
+npm run docker:down
 ```
 
-Use a canonical absolute project path. The API snapshots the host directory; the
-worker selects the corresponding container directory by project ID. Native
-defaults use `127.0.0.1:11434` for Ollama, `127.0.0.1:4311` for the worker and
-`./data` for SQLite (separate from the Docker volume). `npm start` requires a
-build. Do not run two API instances against one worker: startup resets jobs.
+The test container reaches Studio on its internal port. Several scenarios assume installed Ollama models, authenticated connectors, or seeded project history. Use the fixture-backed unit suite for checks that run without provider accounts.
 
-- `apps/web`: React/TypeScript dashboard, Vite, responsive styles.
-- `apps/server/src/app.ts`: HTTP API, SSE, real Ollama streaming.
-- `apps/server/src/tasks.ts`: persistent queue and cancellation.
-- `apps/server/src/worker.ts`: managed OpenCode subprocess adapter.
-- `apps/server/src/store.ts`: SQLite tasks, chat, ordered event log.
-- `packages/shared`: schemas, types, local routing and state machine.
-- `tests`: protocol fixtures, real subprocess cancellation, browser checks.
+## Optional Codex CLI bridge
 
-The repository arrived without `.git`. Initialize Git and configure an identity
-to make milestone commits; no existing history is replaced.
+The standard Docker stack runs Studio and the OpenCode worker. **Connectors → Codex** uses that worker for ChatGPT sign-in and approved tasks. The separate CLI bridge supports the legacy read-only adapter and keeps its own login in a Docker volume. Starting the bridge alongside the default stack leaves the dashboard on OpenCode.
+
+For CLI bridge work, `npm run docker:codex` adds the bridge using `docker/compose.codex.yaml`. Use `npm run codex:login` and `npm run codex:status` for its separate CLI session. Stop that stack with `docker compose -f compose.yaml -f docker/compose.codex.yaml down`.
+
+Browser tests, benchmarks, and project verification write generated output under the ignored `test-results/` directory.
+
+## Source layout
+
+- `apps/web` contains the React dashboard.
+- `apps/server/src/app.ts` serves the API and streams events. `store.ts` persists tasks, chat, and events in SQLite.
+- `apps/server/src/opencode-gateway.ts` runs the default Docker worker. `worker.ts` contains the legacy subprocess adapter.
+- `packages/shared` contains schemas, types, and routing rules.
+- `tests` contains integration fixtures and Playwright scenarios.

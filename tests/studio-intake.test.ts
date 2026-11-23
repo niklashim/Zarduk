@@ -114,6 +114,89 @@ it("saves immediately, deduplicates lost responses and keeps the same ID through
     "request.assigned",
   );
 });
+it.each(["local", "cloud"] as const)(
+  "routes a single task once and reviews its original scope for %s execution",
+  async (mode) => {
+    provider = mode;
+    const request = {
+      ...input(),
+      workflow: "single",
+      prompt: "Move the toolbar below the title",
+    };
+    const agent = store
+      .records<any>("instance")
+      .find((a) => a.id === "studio_reviewer");
+    store.saveRecord("instance", {
+      ...agent,
+      permissions: {
+        ...agent.permissions,
+        workspace: "edit",
+        tools: "project",
+      },
+    });
+    const task = intake.submit(request);
+    intake.pump();
+    await until(() => store.task(task.id).state === "awaiting_approval");
+    expect(intake.submit(request).id).toBe(task.id);
+    expect(store.tasks()).toHaveLength(1);
+    expect(store.task(task.id)).toMatchObject({
+      prompt: expect.stringContaining(request.prompt),
+      startedAt: null,
+      approvalType: mode === "cloud" ? "cloud" : "review",
+      intake: { workflow: "single", phase: "awaiting_review" },
+    });
+    expect(store.task(task.id).intake?.plan).toBeUndefined();
+    expect(route).toHaveBeenCalledTimes(1);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(manager.pump).not.toHaveBeenCalled();
+    if (mode === "local") {
+      expect(() => intake.approve(task.id, { approvePlan: true })).toThrow(
+        /checkpoint consent/,
+      );
+      expect(
+        intake.approve(task.id, { approvePlan: true, checkpoint: true }).state,
+      ).toBe("queued");
+    }
+  },
+);
+it.each([true, false])(
+  "uses the tagged specialist without manager inference (planned=%s)",
+  async (planned) => {
+    const pm = store
+      .records<any>("instance")
+      .find((agent) => agent.id === "studio_manager");
+    store.saveRecord("instance", { ...pm, managerCodex: true });
+    const request = {
+      ...input(),
+      specialistId: "studio_reviewer",
+      executionMode: "codex",
+      ...(planned ? {} : { workflow: "single" }),
+    };
+    const task = intake.submit(request);
+    expect(intake.submit(request).id).toBe(task.id);
+    expect(() =>
+      intake.submit({ ...request, specialistId: "studio_engineer" }),
+    ).toThrow(/already used/);
+    if (planned) await ready(task.id);
+    else {
+      intake.pump();
+      await until(() => store.task(task.id).state === "awaiting_approval");
+    }
+    expect(store.task(task.id)).toMatchObject({
+      agentInstanceId: request.specialistId,
+      approvalType: "cloud",
+      startedAt: null,
+    });
+    expect(store.tasks()).toHaveLength(1);
+    expect(route).not.toHaveBeenCalled();
+    expect(prepare).toHaveBeenCalledTimes(planned ? 1 : 0);
+  },
+);
+it("rejects unavailable and manager tags before creating a task", () => {
+  for (const specialistId of ["unknown", "studio_manager"])
+    expect(() => intake.submit({ ...input(), specialistId })).toThrow();
+  expect(store.tasks()).toHaveLength(0);
+});
 it("local work also waits for owner approval and duplicate approval cannot enqueue twice", async () => {
   provider = "local";
   const t = intake.submit(input());

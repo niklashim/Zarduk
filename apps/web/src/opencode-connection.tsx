@@ -12,16 +12,21 @@ export type OpenCodeStatus = {
   managerLocalModel?: string;
   managerCooldown: { until: number; error: string };
 };
-export function OpenCodeConnection() {
+export function OpenCodeConnection({ codex = false }: { codex?: boolean }) {
   const [status, setStatus] = useState<OpenCodeStatus>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [attempt, setAttempt] = useState<any>();
+    [attempt, setAttempt] = useState<{
+      attemptID: string;
+      url: string;
+      instructions: string;
+    }>();
   const refresh = async () => {
     try {
       setStatus(await studioRequest("/opencode"));
       setError("");
     } catch (e) {
+      setStatus(undefined);
       setError((e as Error).message);
     }
   };
@@ -30,22 +35,38 @@ export function OpenCodeConnection() {
   }, []);
   useEffect(() => {
     if (!attempt) return;
-    const timer = setInterval(() => {
-      void studioRequest<any>(
-        `/opencode/auth/${encodeURIComponent(attempt.attemptID)}`,
-      )
-        .then((v) => {
-          if (v.status === "complete") {
-            setAttempt(undefined);
-            void refresh();
-          } else if (v.status === "failed" || v.status === "expired") {
-            setError(v.message || "Sign-in expired; try again");
-            setAttempt(undefined);
-          }
-        })
-        .catch((e) => setError(e.message));
-    }, 2000);
-    return () => clearInterval(timer);
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const result = await studioRequest<{
+          status: string;
+          message?: string;
+        }>(`/opencode/auth/${encodeURIComponent(attempt.attemptID)}`);
+        if (!active) return;
+        if (result.status === "complete") {
+          setAttempt(undefined);
+          await refresh();
+          return;
+        }
+        if (result.status === "failed" || result.status === "expired") {
+          setError(result.message || "Sign-in expired. Try again.");
+          setAttempt(undefined);
+          return;
+        }
+      } catch (e) {
+        if (!active) return;
+        setError((e as Error).message);
+        setAttempt(undefined);
+        return;
+      }
+      timer = setTimeout(poll, 2000);
+    };
+    timer = setTimeout(poll, 2000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [attempt?.attemptID]);
   const connect = async () => {
     setBusy(true);
@@ -61,19 +82,31 @@ export function OpenCodeConnection() {
   const limited =
     !!status &&
     status.managerModel !== "local" &&
-    status.managerCooldown.until > Date.now();
+    status.managerCooldown?.until > Date.now();
   return (
     <section aria-label="OpenCode connection" className="codex-connection">
-      <h3>OpenCode · one execution backend</h3>
+      <h3>{codex ? "Codex subscription" : "OpenCode worker"}</h3>
       <dl className="settings-list">
         <div>
           <dt>Engine</dt>
-          <dd>{status ? `OpenCode ${status.version}` : "Checking…"}</dd>
+          <dd>
+            {status
+              ? `OpenCode ${status.version}`
+              : error
+                ? "Unavailable"
+                : "Checking…"}
+          </dd>
         </div>
         <div>
           <dt>ChatGPT subscription</dt>
           <dd>
-            {status?.connected ? "Connected" : "Sign-in required in OpenCode"}
+            {status
+              ? status.connected
+                ? "Connected"
+                : "Sign-in required in OpenCode"
+              : error
+                ? "Unknown"
+                : "Checking…"}
           </dd>
         </div>
         {status?.connected && (
@@ -86,66 +119,70 @@ export function OpenCodeConnection() {
           </div>
         )}
       </dl>
-      <label>
-        Project Manager
-        <select
-          aria-label="Project Manager model"
-          value={status?.managerModel || ""}
-          disabled={!status || busy}
-          onChange={async (e) => {
-            setBusy(true);
-            try {
-              await studioRequest("/opencode/manager", {
-                model: e.target.value,
-              });
-              await refresh();
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <option value="local">Local Ollama through OpenCode</option>
-          {status?.freeModels.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name} · hosted free tier
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="manager-fallback-toggle">
-        <input
-          type="checkbox"
-          aria-label="Use Ollama when the free manager is rate limited"
-          checked={!!status?.managerLocalFallback}
-          disabled={busy || !status}
-          onChange={async (e) => {
-            setBusy(true);
-            try {
-              await studioRequest("/opencode/manager", {
-                localFallback: e.target.checked,
-              });
-              await refresh();
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        />
-        Use Ollama when the free manager is rate limited
-      </label>
-      {limited && (
-        <p className="capability-note">
-          Free manager rate limited until{" "}
-          {new Date(status.managerCooldown.until).toLocaleTimeString()}.
-          {status.managerLocalFallback
-            ? ` Local Ollama (${status.managerLocalModel || "the configured model"}) handles manager requests during this limit.`
-            : " Local fallback is disabled."}
-        </p>
+      {!codex && (
+        <>
+          <label>
+            Project Manager
+            <select
+              aria-label="Project Manager model"
+              value={status?.managerModel || ""}
+              disabled={!status || busy}
+              onChange={async (e) => {
+                setBusy(true);
+                try {
+                  await studioRequest("/opencode/manager", {
+                    model: e.target.value,
+                  });
+                  await refresh();
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <option value="local">Local Ollama through OpenCode</option>
+              {status?.freeModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} · hosted free tier
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="manager-fallback-toggle">
+            <input
+              type="checkbox"
+              aria-label="Use Ollama when the free manager is rate limited"
+              checked={!!status?.managerLocalFallback}
+              disabled={busy || !status}
+              onChange={async (e) => {
+                setBusy(true);
+                try {
+                  await studioRequest("/opencode/manager", {
+                    localFallback: e.target.checked,
+                  });
+                  await refresh();
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+            Use Ollama when the free manager is rate limited
+          </label>
+          {limited && (
+            <p className="capability-note">
+              Free manager rate limited until{" "}
+              {new Date(status.managerCooldown.until).toLocaleTimeString()}.
+              {status.managerLocalFallback
+                ? ` Local Ollama (${status.managerLocalModel || "the configured model"}) handles manager requests during this limit.`
+                : " Local fallback is disabled."}
+            </p>
+          )}
+        </>
       )}
-      {!status?.connected && (
+      {codex && !status?.connected && !attempt && (
         <button
           className="button primary"
           disabled={busy || !status}
@@ -154,25 +191,44 @@ export function OpenCodeConnection() {
           {busy ? "Starting sign-in…" : "Connect ChatGPT subscription"}
         </button>
       )}
-      {status?.connected && !status.enabled && (
+      {codex && status?.connected && (
         <button
           className="button primary"
+          disabled={busy}
           onClick={async () => {
+            setBusy(true);
             try {
-              await studioRequest("/codex/config", { enabled: true });
+              await studioRequest("/codex/config", {
+                enabled: !status.enabled,
+              });
               await refresh();
             } catch (e) {
               setError((e as Error).message);
+            } finally {
+              setBusy(false);
             }
           }}
         >
-          Enable approved Codex tasks
+          {status.enabled
+            ? "Disable Codex execution"
+            : "Enable approved Codex tasks"}
         </button>
       )}
-      <button className="button" onClick={() => void refresh()}>
+      <button
+        className="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await refresh();
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
         Check OpenCode connection
       </button>
-      {attempt && (
+      {codex && attempt && (
         <section aria-label="ChatGPT sign-in">
           <p>{attempt.instructions}</p>
           <a

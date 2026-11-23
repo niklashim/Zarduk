@@ -1,11 +1,12 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
+import { dirname } from "node:path";
 import { performance } from "node:perf_hooks";
 
 const base = process.env.OLLAMA_URL || "http://127.0.0.1:11434";
 const model = process.env.BENCH_MODEL || "qwen3.5:4b";
 const output =
-  process.env.BENCH_OUTPUT || "docs/diagnostics/ollama-benchmark.json";
+  process.env.BENCH_OUTPUT || "test-results/benchmarks/ollama.json";
 const prompt =
   'Classify these five tasks. LOCAL means inference on this Mac; CLOUD means hosted inference, regardless of where files live. Dialogue and small reviews LOCAL. Complex multi-file bugs, procedural generation and navigation CLOUD. Return only JSON: {"routes":["LOCAL or CLOUD",...]}. Tasks: 1. Write five short product descriptions. 2. Review one function. 3. Repair a complex bug across authentication and billing services. 4. Design a multi-service data migration. 5. Rewrite a complex routing system across several modules.';
 const tests = process.env.BENCH_CASES
@@ -30,7 +31,7 @@ const report = {
   },
   tests: [],
 };
-await mkdir("docs/diagnostics", { recursive: true });
+await mkdir(dirname(output), { recursive: true });
 const show = await fetch(base + "/api/show", {
   method: "POST",
   body: JSON.stringify({ model }),

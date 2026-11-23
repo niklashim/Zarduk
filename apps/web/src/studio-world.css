@@ -882,3 +882,44 @@
 .world-agent-remove:focus {
   outline: none;
 }
+
+.world-help {
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.world-help summary {
+  cursor: pointer;
+  width: fit-content;
+  color: #cbb9df;
+}
+.world-help p {
+  max-width: 72ch;
+  line-height: 1.6;
+}
+.world-board-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.world-board-filters [aria-pressed="true"],
+.world-roster [aria-pressed="true"] {
+  background: #372a49;
+  border-color: #9878b5;
+}
+.world-room-controls .world-review-shortcut {
+  color: #eac98b;
+  border-color: #776044;
+}
+
+.world-map-jumps {
+  display: none;
+}
+@media (max-width: 650px) {
+  .world-map-jumps {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+}

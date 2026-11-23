@@ -9,9 +9,10 @@ import {
   department,
   fail,
   organization,
+  skillCompatibility,
 } from "./organization.js";
 import { requireModel } from "./models.js";
-import { riskyOperation } from "./router.js";
+import { policyRoute, riskyOperation } from "./router.js";
 import { gateway } from "./opencode-v2.js";
 import { selectSubscriptionModel } from "./opencode-session.js";
 import { schedulerPolicy } from "./scheduler.js";
@@ -24,8 +25,10 @@ import {
 import { containsSecrets } from "../../../packages/shared/src/secrets.js";
 import type {
   Task,
+  ExecutionMode,
   RoutingDecision,
 } from "../../../packages/shared/src/types.js";
+import type { AgentInstance } from "../../../packages/shared/src/organization.js";
 import type { Store } from "./store.js";
 import type { TaskManager } from "./tasks.js";
 
@@ -38,7 +41,32 @@ export const studioRequestInput = z
     executionMode: z.enum(["auto", "local", "codex"]).default("auto"),
   })
   .strict();
-type StudioRequestInput = z.infer<typeof studioRequestInput>;
+
+export function specialistProvider(
+  target: AgentInstance,
+  executionMode: ExecutionMode,
+  prompt: string,
+) {
+  if (executionMode === "local") {
+    if (target.executionTool === "codex")
+      fail(
+        "This agent requires Codex. Change execution mode or choose a local agent.",
+        409,
+      );
+    return "local";
+  }
+  return executionMode === "codex" ||
+    target.preferredProvider === "cloud" ||
+    policyRoute(prompt)
+    ? "cloud"
+    : "local";
+}
+
+const intakeInput = studioRequestInput.extend({
+  workflow: z.literal("single").optional(),
+  specialistId: z.string().min(1).max(100).optional(),
+});
+type StudioRequestInput = z.infer<typeof intakeInput>;
 type SavedRouting = {
   recoveredProposalId?: string;
   routing?: RoutingDecision;
@@ -172,7 +200,7 @@ export class StudioIntake {
     this.timer.unref();
   }
   submit(raw: unknown, saved?: SavedRouting) {
-    const input = studioRequestInput.parse(raw);
+    const input = intakeInput.parse(raw);
     const fingerprint = requestFingerprint(input);
     const existing = this.store
       .tasks()
@@ -195,7 +223,48 @@ export class StudioIntake {
         .length >= 100
     )
       fail("Studio preparation queue is full", 409);
-    const pm = roomManager(this.store, room.id);
+    if (input.specialistId) {
+      const { instance, template } = agentInstance(
+        this.store,
+        input.specialistId,
+      );
+      if (
+        instance.departmentId !== room.id ||
+        !instance.permissions.projectIds.includes(input.projectId) ||
+        template.baseRole === "dev_manager"
+      )
+        fail("Choose an eligible specialist in this room and workspace", 409);
+      const issues = skillCompatibility(this.store, instance);
+      if (issues.length) fail(issues.join("; "), 409);
+      const provider = specialistProvider(
+        instance,
+        input.executionMode,
+        input.prompt,
+      );
+      saved = {
+        routing: {
+          id: randomUUID(),
+          projectId: input.projectId,
+          departmentId: room.id,
+          targetProjectId: input.projectId,
+          targetDepartmentId: room.id,
+          agentId: instance.id,
+          agentInstanceId: instance.id,
+          prompt: input.prompt,
+          provider,
+          modelProvider: provider,
+          model: "Quick task",
+          executionMode: input.executionMode,
+          reason: `Owner tagged ${instance.name} in Quick task.`,
+          policyOverride: false,
+          elapsedMs: 0,
+          createdAt: new Date().toISOString(),
+        },
+      };
+    }
+    const pm = input.specialistId
+      ? undefined
+      : roomManager(this.store, room.id);
     const managerApproval =
       pm?.managerCodex && !saved?.routing && !saved?.recoveredProposalId;
     this.store.db.exec("BEGIN IMMEDIATE");
@@ -209,7 +278,11 @@ export class StudioIntake {
       this.store.event(
         task.id,
         "request.submitted",
-        "Instruction saved. Project Manager routing and local specialist preparation are queued; execution requires approval.",
+        input.specialistId
+          ? `Instruction saved for the tagged specialist. ${input.workflow === "single" ? "Review the scope before execution." : "A local plan will be prepared for approval."}`
+          : input.workflow === "single"
+            ? "Instruction saved for one specialist. Review the assigned scope before execution."
+            : "Instruction saved. Project Manager routing and local specialist preparation are queued; execution requires approval.",
       );
       const created = managerApproval
         ? this.awaitManagerApproval(task.id)
@@ -245,7 +318,7 @@ export class StudioIntake {
         provider:
           saved?.routing?.provider ??
           (input.executionMode === "local" ? "local" : "cloud"),
-        agentInstanceId: managerId,
+        agentInstanceId: input.specialistId || managerId,
         agentId: managerId ? "dev_manager" : undefined,
         checkpoint: true,
         risk: riskyOperation(input.prompt) ? "high" : "low",
@@ -258,6 +331,8 @@ export class StudioIntake {
         requestId: input.requestId,
         fingerprint: requestFingerprint(input),
         originalPrompt: input.prompt,
+        workflow: input.workflow,
+        specialistId: input.specialistId,
         phase: "queued",
         recoveredProposalId: saved?.recoveredProposalId,
       },
@@ -285,6 +360,7 @@ export class StudioIntake {
       targetProjectId: string;
       targetDepartmentId: string;
     },
+    workflow?: "single",
   ) {
     return this.saveDraft(
       {
@@ -293,6 +369,7 @@ export class StudioIntake {
         departmentId: routing.targetDepartmentId,
         executionMode: routing.executionMode || "auto",
         prompt: routing.prompt,
+        workflow,
       },
       title,
       undefined,
@@ -334,6 +411,8 @@ export class StudioIntake {
         projectId: t.projectId,
         departmentId: t.departmentId,
         prompt: t.intake.originalPrompt,
+        workflow: t.intake.workflow,
+        specialistId: t.intake.specialistId,
         executionMode: t.executionMode || "auto",
       },
       { routing: !t.startedAt && t.assignment ? t.routing : undefined },
@@ -411,7 +490,12 @@ export class StudioIntake {
       t.state !== "awaiting_approval" ||
       t.provider !== "local" ||
       t.approvalType !== "review" ||
-      !t.intake?.plan
+      (!t.intake?.plan &&
+        !(
+          t.intake?.workflow === "single" &&
+          t.assignment &&
+          t.intake.phase === "awaiting_review"
+        ))
     )
       fail("No prepared local plan is awaiting approval", 409);
     if (!t.assignment?.readOnly && !input.checkpoint)
@@ -426,8 +510,8 @@ export class StudioIntake {
       id,
       "queued",
       checkAutoApproval
-        ? "Room auto-approval authorized the specialist plan and local execution."
-        : "Owner approved specialist plan and local execution.",
+        ? "Room auto-approval authorized the assigned scope and local execution."
+        : "Owner approved the assigned scope and local execution.",
     );
     this.manager.pump();
     return result;
@@ -444,16 +528,7 @@ export class StudioIntake {
       Date.now() < this.readinessAt
     )
       return;
-    const task = this.store
-      .tasks()
-      .slice()
-      .reverse()
-      .find(
-        (t) =>
-          t.state === "draft" &&
-          t.intake &&
-          ["queued", "queued_preparation"].includes(t.intake.phase),
-      );
+    const task = this.store.nextIntake();
     if (!task) return;
     const controller = new AbortController();
     this.active = { id: task.id, controller };
@@ -502,7 +577,9 @@ export class StudioIntake {
         id,
         "request.routing",
         previous
-          ? "Using the saved Project Manager assignment."
+          ? task.intake!.specialistId
+            ? "Using the specialist tagged by the owner."
+            : "Using the saved Project Manager assignment."
           : "Project Manager is reviewing the room's saved agent profiles.",
       );
       const approvedManagerModel = task.intake!.managerApproval?.model;
@@ -541,29 +618,50 @@ export class StudioIntake {
       const model = a.preferredModel || config.opencodeModel;
       if (decision.provider === "local") await requireModel(model);
       if (signal.aborted || this.store.task(id).state !== "draft") return;
-      this.store.patch(id, {
-        provider: decision.provider,
-        agentId: snapshot.role,
-        agentInstanceId: snapshot.instanceId,
-        assignment: snapshot,
-        routing: decision,
-        model:
-          decision.provider === "cloud" ? "Codex · approval required" : model,
-        executionTool:
-          config.executionBackend === "opencode-v2"
-            ? "opencode"
-            : a.executionTool,
-        intake: {
-          ...task.intake!,
-          phase: "queued_preparation",
-          preparationModel: `ollama/${a.preferredModel || config.ollamaModel}`,
-        },
+      const single = task.intake!.workflow === "single";
+      this.store.transaction(() => {
+        this.store.patch(id, {
+          provider: decision.provider,
+          ...(single && {
+            prompt: `${task.intake!.originalPrompt}\n\nVerify the requested outcome in this run. Report the checks performed and anything you could not verify.`,
+          }),
+          agentId: snapshot.role,
+          agentInstanceId: snapshot.instanceId,
+          assignment: snapshot,
+          routing: decision,
+          model:
+            decision.provider === "cloud" ? "Codex · approval required" : model,
+          executionTool:
+            config.executionBackend === "opencode-v2"
+              ? "opencode"
+              : a.executionTool,
+          approvalType: single
+            ? decision.provider === "cloud"
+              ? "cloud"
+              : "review"
+            : undefined,
+          intake: {
+            ...task.intake!,
+            phase: single ? "awaiting_review" : "queued_preparation",
+            preparationModel: single
+              ? undefined
+              : `ollama/${a.preferredModel || config.ollamaModel}`,
+          },
+        });
+        this.store.event(
+          id,
+          "request.assigned",
+          single
+            ? `${snapshot.instanceName} assigned to carry out and verify the request.`
+            : `${snapshot.instanceName} assigned. A local model will propose steps before any execution.`,
+        );
+        if (single)
+          this.store.transition(
+            id,
+            "awaiting_approval",
+            "Review the original request and specialist permissions before execution.",
+          );
       });
-      this.store.event(
-        id,
-        "request.assigned",
-        `${snapshot.instanceName} assigned. A local model will propose steps before any execution.`,
-      );
       return;
     }
     if (!this.prepare) {

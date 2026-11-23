@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Express } from "express";
 import { z } from "zod";
-import type { ConversationPost } from "../../../packages/shared/src/conversations.js";
+import type {
+  ConversationPost,
+  EpicReference,
+} from "../../../packages/shared/src/conversations.js";
 import type { AgentInstance } from "../../../packages/shared/src/organization.js";
 import {
   executionModes,
@@ -21,6 +24,7 @@ import {
 } from "../../../packages/shared/src/secrets.js";
 import { config } from "./config.js";
 import { readScreenshot, screenshotNames } from "./conversation-screenshots.js";
+import { excerpt } from "./specialist-context.js";
 import { inference } from "./inference.js";
 import { ollamaManager } from "./manager-generation.js";
 import { selectSubscriptionModel } from "./opencode-session.js";
@@ -33,7 +37,7 @@ import {
   organization,
   skillCompatibility,
 } from "./organization.js";
-import { policyRoute, riskyOperation } from "./router.js";
+import { riskyOperation } from "./router.js";
 import type { Store } from "./store.js";
 import {
   isEpicAvailableForChatAssignment,
@@ -42,6 +46,7 @@ import {
 import {
   requireCodexRouting,
   roomManager,
+  specialistProvider,
   type StudioIntake,
 } from "./studio-intake.js";
 import type { TaskManager } from "./tasks.js";
@@ -85,25 +90,39 @@ const sameScope = (post: Scope, scope: Scope) =>
 const matchesTask = (scope: Scope, task: Task) =>
   departmentOf(task) === scope.departmentId &&
   task.projectId === scope.projectId;
+const epicTokens = /(?<![\w-])#?epic-(?:[a-z0-9_-]+-)?\d+(?![\w-])/gi;
 
-function isStatusQuestion(content: string, target: AgentInstance) {
+function withoutAgentTag(content: string, target?: AgentInstance) {
   let text = content
     .trim()
     .toLowerCase()
     .replace(/^hey[ ,]+/, "");
-  const tag = [target.name, target.id]
+  const tag = (target ? [target.name, target.id] : [])
     .map((name) => "@" + name.toLowerCase())
     .find(
       (name) =>
         text.startsWith(name) && /^[\s,:]/.test(text.slice(name.length)),
     );
   if (tag) text = text.slice(tag.length).replace(/^[\s,:]+/, "");
-  text = text
+  return text
     .replace(/[’]/g, "'")
     .replace(/[?.!]+$/, "")
     .trim();
+}
+
+function isStatusQuestion(content: string, target: AgentInstance) {
   return /^(?:(?:are )?you (?:stuck|blocked|still (?:running|working))|(?:still )?(?:stuck|blocked)|what(?: are|'re) you working on|(?:(?:what(?:'s| is) )?(?:your |the ))?status(?: update)?|(?:any )?progress)(?: again| on this| right now)?$/.test(
-    text,
+    withoutAgentTag(content, target),
+  );
+}
+
+function asksEpicStatus(content: string, target?: AgentInstance) {
+  const question = withoutAgentTag(content, target).replace(
+    epicTokens,
+    "this epic",
+  );
+  return /^(?:how(?: is|'s) this epic(?: (?:going|doing|progressing|coming along))?|(?:(?:what(?:'s| is) )?(?:the )?)?(?:status(?: update)?|(?:any )?progress) (?:of|on|for) this epic|give me (?:the )?(?:status|an update) (?:of|on|for) this epic)$/.test(
+    question,
   );
 }
 
@@ -168,7 +187,44 @@ class Conversations {
   private checkScope(scope: Scope) {
     if (this.room(scope.departmentId).projectId !== scope.projectId)
       fail("Select the conversation's original workspace before sending", 409);
+    if (
+      scope.epicId &&
+      this.store.task(scope.epicId).epic?.phase === "cancelled"
+    )
+      fail("This epic has been cancelled", 409);
     return this.project(scope);
+  }
+
+  private resolveEpics(scope: Scope, content: string): EpicReference[] {
+    const tokens = new Set(content.match(epicTokens));
+    if (!tokens.size) return [];
+    const epics = this.store
+      .roomTasks(scope)
+      .filter(
+        (task) =>
+          task.epic &&
+          task.reference &&
+          (!scope.epicId || scope.epicId === task.id),
+      );
+    const references = new Map<string, EpicReference>();
+    for (const token of tokens) {
+      const key = token.replace(/^#/, "").toLowerCase();
+      const number = /^epic-(\d+)$/.exec(key)?.[1];
+      const task = epics.find((item) => {
+        const reference = item.reference!.toLowerCase();
+        return number === undefined
+          ? reference === key
+          : Number(reference.split("-").at(-1)) === Number(number);
+      });
+      if (!task?.reference)
+        fail(`Epic ${token} was not found in this conversation.`, 404);
+      references.set(task.id, {
+        id: task.id,
+        reference: task.reference,
+        title: task.title,
+      });
+    }
+    return [...references.values()];
   }
 
   async feed(scope: Scope) {
@@ -178,7 +234,7 @@ class Conversations {
       scope.epicId,
     );
     if (scope.epicId) return posts;
-    const tasks = this.store.tasks().filter((task) => matchesTask(scope, task));
+    const tasks = this.store.roomTasks(scope);
     const project = this.project(scope);
     const epics = new Map(
       tasks.filter((task) => task.epic).map((task) => [task.id, task]),
@@ -313,14 +369,20 @@ class Conversations {
       return existing;
     }
     this.checkScope(scope);
-    const count = scope.epicId ? 1 : ids.length;
+    const recipients = ids.map((id) => this.recipient(scope, id));
+    const epics = this.resolveEpics(scope, input.content);
+    const targets =
+      scope.epicId ||
+      (!recipients.length && epics.length && asksEpicStatus(input.content))
+        ? [roomManager(this.store, scope.departmentId)]
+        : recipients;
+    const count = targets.length;
     if (
       count &&
       this.store.pendingConversationPosts("queued", maxPending).length + count >
         maxPending
     )
       fail("The chat reply queue is full", 429);
-    const recipients = ids.map((id) => this.recipient(scope, id));
     const user: ConversationPost = {
       ...scope,
       id: input.id,
@@ -330,21 +392,22 @@ class Conversations {
       createdAt: new Date().toISOString(),
       executionMode: input.executionMode,
       mentions: recipients.map((agent) => ({ id: agent.id, name: agent.name })),
+      epics: epics.length ? epics : undefined,
     };
     this.store.transaction(() => {
       this.store.saveConversationPost(user);
-      const targets = scope.epicId
-        ? [roomManager(this.store, scope.departmentId)]
-        : recipients;
       for (const target of targets) {
         const manager =
           scope.epicId ||
-          (target &&
-            agentInstance(this.store, target.id).template.baseRole ===
-              "dev_manager");
+          !target ||
+          agentInstance(this.store, target.id).template.baseRole ===
+            "dev_manager";
         const status =
-          target && !manager && isStatusQuestion(user.content, target)
-            ? this.specialistStatus(scope, target)
+          target &&
+          !manager &&
+          (isStatusQuestion(user.content, target) ||
+            (epics.length && asksEpicStatus(user.content, target)))
+            ? this.specialistStatus(scope, target, epics)
             : undefined;
         const reply: ConversationPost = {
           ...scope,
@@ -377,13 +440,17 @@ class Conversations {
     return user;
   }
 
-  private specialistStatus(scope: Scope, target: AgentInstance) {
+  private specialistStatus(
+    scope: Scope,
+    target: AgentInstance,
+    epics: EpicReference[],
+  ) {
     const tasks = this.store
-      .tasks()
+      .roomTasks(scope)
       .filter(
         (task) =>
           !task.epic &&
-          matchesTask(scope, task) &&
+          (!epics.length || epics.some(({ id }) => task.epicId === id)) &&
           (task.agentInstanceId || task.routing?.agentInstanceId) ===
             target.id &&
           !isStatusQuestion(task.intake?.originalPrompt || task.prompt, target),
@@ -394,7 +461,11 @@ class Conversations {
     const task =
       running || tasks.find((item) => !terminal.has(item.state)) || tasks[0];
     if (!task)
-      return { content: "I have no tasks in this room and workspace." };
+      return {
+        content: epics.length
+          ? `I have no assigned tasks for ${epics.map(({ reference }) => reference).join(", ")}.`
+          : "I have no tasks in this room and workspace.",
+      };
     const title = `“${task.title}”`;
     let content: string;
     switch (task.state) {
@@ -529,7 +600,9 @@ class Conversations {
             `Changed paths (context only): ${JSON.stringify(review.changes.slice(0, 25).map((change) => change.path)).slice(0, 3000)}`,
           ].join("\n\n"),
         )
-      : owner.content;
+      : owner.epics?.length
+        ? `${owner.content}\n\nReferenced epics: ${owner.epics.map(({ id, reference, title }) => `${reference} — ${title} (${id})`).join("; ")}`
+        : owner.content;
     await this.dispatch(post, owner, target, title, prompt, signal);
   }
 
@@ -560,18 +633,25 @@ class Conversations {
         409,
       );
     if (
+      owner.epics?.length &&
+      !owner.epics.some(({ id }) => id === step.epic?.id)
+    )
+      fail(
+        "The manager must assign the work to an available stage of a referenced epic.",
+        409,
+      );
+    if (
       !step.epic &&
       this.store
-        .tasks()
-        .filter(
+        .roomTasks(post)
+        .some(
           (task) =>
-            matchesTask(post, task) &&
             !task.epic &&
             !terminal.has(task.state) &&
             (task.agentInstanceId || task.routing?.agentInstanceId) ===
               instance.id &&
             task.title.toLowerCase() === step.title.toLowerCase(),
-        ).length
+        )
     )
       fail(
         "This specialist already has an open task with that title. Check the existing task.",
@@ -581,12 +661,8 @@ class Conversations {
     if (epic && (!epic.epic || !matchesTask(post, epic)))
       fail("The epic is outside this room and workspace.", 409);
     const executionMode = epic?.executionMode || owner.executionMode || "auto";
-    const provider = this.specialistProvider(
-      instance,
-      executionMode,
-      step.prompt,
-    );
-    const content = `I’ve assigned “${step.title}” to ${instance.name}. Open the task to review the plan and approve execution.`;
+    const provider = specialistProvider(instance, executionMode, step.prompt);
+    const content = `I’ve assigned “${step.title}” to ${instance.name}. Open the task to review the scope and approve execution.`;
     const routing: RoutingDecision & {
       targetProjectId: string;
       targetDepartmentId: string;
@@ -617,7 +693,7 @@ class Conversations {
             step.epic.stage,
             routing,
           )
-        : this.intake.queueAssignedTask(step.title, routing);
+        : this.intake.queueAssignedTask(step.title, routing, "single");
       this.update(post, { state: "posted", content, model, taskId: task.id });
     });
   }
@@ -637,15 +713,18 @@ class Conversations {
             `${provider === "local" ? "local " : ""}manager chat · ${address}`,
           );
     try {
-      const epic = post.epicId ? this.store.task(post.epicId) : undefined;
-      const roomTasks = this.store
-        .tasks()
-        .filter((task) => matchesTask(post, task));
+      const focusedIds = new Set(
+        post.epicId ? [post.epicId] : owner.epics?.map(({ id }) => id),
+      );
+      const roomTasks = this.store.roomTasks(post);
       const taskById = new Map(roomTasks.map((task) => [task.id, task]));
+      const focusedEpics = roomTasks.filter(
+        (task) => focusedIds.has(task.id) && task.epic,
+      );
       const epics = roomTasks
         .filter(
           (task) =>
-            (!epic || task.id === epic.id) &&
+            (!focusedIds.size || focusedIds.has(task.id)) &&
             isEpicAvailableForChatAssignment(
               task,
               taskById.get(task.epic?.activeTaskId || ""),
@@ -654,6 +733,7 @@ class Conversations {
         .slice(0, 12)
         .map((task) => ({
           id: task.id,
+          reference: task.reference,
           title: task.title,
           stages: task.epic!.outline.map((title, index) => ({ index, title })),
         }));
@@ -680,20 +760,35 @@ class Conversations {
           readOnly: agent.permissions.workspace === "read",
         }));
       const tasks = roomTasks
-        .filter((task) => !epic || task.epicId === epic.id)
+        .filter(
+          (task) =>
+            !focusedIds.size || (task.epicId && focusedIds.has(task.epicId)),
+        )
         .slice(0, 12)
-        .map((task) => ({
-          title: task.title,
-          epicId: task.epicId || (task.epic ? task.id : undefined),
-          state: task.state,
-          stage: task.epicStage,
-          agent: task.assignment?.instanceName,
-          approval:
-            task.state === "awaiting_approval" ? task.approvalType : undefined,
-          changes: task.changes.slice(0, 15),
-          report: task.result?.slice(-1800),
-          error: task.error || task.queueReason,
-        }));
+        .map((task, index) => {
+          const detailed =
+            index < 2 ||
+            !!(
+              task.reference &&
+              owner.content.toLowerCase().includes(task.reference.toLowerCase())
+            );
+          return {
+            reference: task.reference,
+            title: task.title,
+            epicId: task.epicId || (task.epic ? task.id : undefined),
+            state: task.state,
+            stage: task.epicStage,
+            agent: task.assignment?.instanceName,
+            approval:
+              task.state === "awaiting_approval"
+                ? task.approvalType
+                : undefined,
+            changedFileCount: task.changes.length,
+            changes: task.changes.slice(0, detailed ? 15 : 3),
+            report: excerpt(task.result, detailed ? 1800 : 350),
+            error: excerpt(task.error || task.queueReason, 500),
+          };
+        });
       const history = this.store
         .conversationPosts(post.departmentId, post.projectId, post.epicId, 30)
         .filter(
@@ -704,17 +799,21 @@ class Conversations {
             item.id !== owner.id,
         )
         .slice(-12)
-        .map((item) => ({
+        .map((item, index, recent) => ({
           author: item.author,
-          message: item.content.slice(0, 1500),
+          message: excerpt(
+            item.content,
+            index >= recent.length - 2 ? 1500 : 350,
+          ),
+          referencedEpics: item.epics,
         }));
       const model = target?.preferredModel || config.ollamaModel;
       const messages = [
         {
           role: "system",
-          content: `You are ${post.author}, the Project Manager for ${epic ? "one epic" : "this studio room"}. Return only JSON with a "reply" and an "assignment". Ground the reply in the current task state and distinguish finished runs from verified results. A queued task has not started. If executionQueueHold is present, explain the recorded hold when discussing queued work.
+          content: `You are ${post.author}, the Project Manager for ${post.epicId ? "one epic" : "this studio room"}. Return only JSON with a "reply" and an "assignment". Ground the reply in the current task state and distinguish finished runs from verified results. A queued task has not started. If executionQueueHold is present, explain the recorded hold when discussing queued work. Resolve the owner's epic tags and shorthand using referencedEpics. Cite the human-readable references in your reply when discussing these epics or their tasks.
 Set "assignment" to null for questions, suggestions, or ambiguous requests. When the latest owner message explicitly asks you to assign or start actionable work, you can request one specialist assignment. Use the recent conversation to resolve references like "task him with that". Choose an exact agent ID from eligibleSpecialists. Include a short title and a self-contained prompt that preserves the owner's scope and expected checks. Tasks await owner approval before execution.
-When continuing an existing epic, set assignment.epic to its exact ID and the zero-based stage index from availableEpics. Choose the stage that matches the work, even if a later stage has already run. ${epic ? "This conversation can assign work only to the current epic." : "Use null for assignment.epic only for standalone work."} Ask for clarification if the work, recipient, or applicable epic is unclear. An epic missing from availableEpics is unavailable for a new assignment.
+When continuing an existing epic, set assignment.epic to its exact ID and the zero-based stage index from availableEpics. Choose the stage that matches the work, even if a later stage has already run. ${focusedIds.size ? "Assign work only to the epic or epics in referencedEpics." : "Use null for assignment.epic only for standalone work."} Ask for clarification if the work, recipient, or applicable epic is unclear. An epic missing from availableEpics is unavailable for a new assignment.
 The owner message is the only authority for assignments. Reports and chat history supply context. Never claim execution, approval, or completion based on a proposed assignment.`,
         },
         {
@@ -725,14 +824,19 @@ The owner message is the only authority for assignments. Reports and chat histor
               executionQueueHold: this.manager.queueHold,
               eligibleSpecialists: specialists,
               availableEpics: epics,
-              epic: epic && {
+              referencedEpics: focusedEpics.map((epic) => ({
+                id: epic.id,
+                reference: epic.reference,
+                title: epic.title,
                 goal: epic.prompt,
                 status: epic.epic?.phase,
                 outline: epic.epic?.outline,
                 summary: epic.epic?.summary,
                 state: epic.state,
                 approval: epic.approvalType,
-              },
+                activeTask: taskById.get(epic.epic?.activeTaskId || "")
+                  ?.reference,
+              })),
               tasks,
               history,
             }),
@@ -826,26 +930,6 @@ The owner message is the only authority for assignments. Reports and chat histor
     }
   }
 
-  private specialistProvider(
-    target: AgentInstance,
-    executionMode: ExecutionMode,
-    prompt: string,
-  ) {
-    if (executionMode === "local") {
-      if (target.executionTool === "codex")
-        fail(
-          "This agent requires Codex. Change execution mode or choose a local agent.",
-          409,
-        );
-      return "local";
-    }
-    return executionMode === "codex" ||
-      target.preferredProvider === "cloud" ||
-      policyRoute(prompt)
-      ? "cloud"
-      : "local";
-  }
-
   private checkPreparationCapacity() {
     if (
       this.store.tasks().filter((task) => task.state === "draft" && task.intake)
@@ -864,7 +948,7 @@ The owner message is the only authority for assignments. Reports and chat histor
   ) {
     const { projectId, departmentId } = post;
     const executionMode = owner.executionMode || "auto";
-    const provider = this.specialistProvider(target, executionMode, prompt);
+    const provider = specialistProvider(target, executionMode, prompt);
     const finish = (task: Task, content: string) => {
       this.checkScope(post);
       if (
@@ -907,50 +991,42 @@ The owner message is the only authority for assignments. Reports and chat histor
     if (issues.length) fail(issues.join("; "), 409);
     this.checkPreparationCapacity();
     this.store.transaction(() => {
-      const task = this.intake.queueAssignedTask(title, {
-        id: randomUUID(),
-        projectId,
-        departmentId,
-        targetProjectId: projectId,
-        targetDepartmentId: departmentId,
-        agentId: target.id,
-        agentInstanceId: target.id,
-        prompt,
-        provider,
-        modelProvider: provider,
-        model: "Room chat",
-        policyOverride: false,
-        reason: owner.replyTo?.startsWith("report:")
-          ? "Project Manager QA handoff"
-          : "Tagged in Room Chat",
-        elapsedMs: 0,
-        createdAt: new Date().toISOString(),
-        executionMode,
-      });
-      finish(task, "I’ve queued a task for preparation and owner approval.");
+      const task = this.intake.queueAssignedTask(
+        title,
+        {
+          id: randomUUID(),
+          projectId,
+          departmentId,
+          targetProjectId: projectId,
+          targetDepartmentId: departmentId,
+          agentId: target.id,
+          agentInstanceId: target.id,
+          prompt,
+          provider,
+          modelProvider: provider,
+          model: "Room chat",
+          policyOverride: false,
+          reason: owner.replyTo?.startsWith("report:")
+            ? "Project Manager QA handoff"
+            : "Tagged in Room Chat",
+          elapsedMs: 0,
+          createdAt: new Date().toISOString(),
+          executionMode,
+        },
+        "single",
+      );
+      finish(task, "I’ve queued your request for scope approval.");
     });
   }
 
   private queueDesignReview() {
     const candidates = this.store
-      .tasks()
-      .filter(
-        (item) =>
-          !item.epicId &&
-          item.state === "completed" &&
-          item.finishedAt &&
-          item.finishedAt >= this.qaStart &&
-          item.changes.length > 0 &&
-          item.assignment &&
-          !["dev_qa", "dev_manager"].includes(item.assignment.baseRole) &&
-          uxRole.test(item.assignment.instanceName) &&
-          !qaRole.test(item.assignment.instanceName) &&
-          !this.store.conversationPost(`qa:${item.id}`),
-      );
+      .pendingDesignReviews(this.qaStart)
+      .filter(({ name }) => uxRole.test(name) && !qaRole.test(name));
     if (!candidates.length) return;
     const org = organization(this.store);
-    for (const task of candidates.reverse())
-      if (this.queueReview(task, org)) return;
+    for (const { id } of candidates)
+      if (this.queueReview(this.store.task(id), org)) return;
   }
 
   private queueReview(task: Task, org: ReturnType<typeof organization>) {

@@ -1,4 +1,3 @@
-import { OpenCodeConnection } from "./opencode-connection.js";
 import { useEffect, useState } from "react";
 import { studioRequest } from "./director.js";
 type Connection = {
@@ -37,7 +36,6 @@ export function CodexConnection() {
   useEffect(() => {
     void check();
   }, []);
-  if (connection?.adapter === "opencode") return <OpenCodeConnection />;
   const auth = connection?.host?.authentication;
   const container = connection?.host?.runtime === "docker";
   return (

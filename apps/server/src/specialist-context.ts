@@ -5,6 +5,13 @@ export const specialistPlanMaxChars = 64_000;
 // Leave room for the original request and numbered section headings.
 export const reviewedTaskMaxChars = 80_000;
 
+// Keep the opening findings and closing checks when a long report needs an excerpt.
+export function excerpt(value: string | null | undefined, limit: number) {
+  if (!value || value.length <= limit) return value;
+  const head = Math.floor((limit - 5) / 2);
+  return value.slice(0, head) + " […] " + value.slice(-(limit - head - 5));
+}
+
 export const specialistProfileGuidance =
   "Use the saved profile for domain expertise. Its example workflows, handoff files, deadlines and staffing are optional unless required by the owner or applicable workspace instructions. A missing profile-only template or an unavailable subagent is not a prerequisite for work you can do yourself. Never claim independent reviews or tool results you did not obtain.";
 

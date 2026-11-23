@@ -9,6 +9,8 @@ services:
     ports:
       - "127.0.0.1:${STUDIO_PORT:-4310}:4310"
     environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
       PROJECTS_ROOT: /projects-root
       PROJECTS_SOURCE: ${PROJECTS_ROOT:-..}
       EXECUTION_BACKEND: opencode-v2

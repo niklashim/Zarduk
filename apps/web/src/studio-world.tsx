@@ -3,12 +3,11 @@ import {
   departmentOf,
   instanceOf,
 } from "../../../packages/shared/src/context.js";
-import { GlobalStudioOverview } from "./organization.js";
 import type { OpenCodeStatus } from "./opencode-connection.js";
 import { AgentModelSelect } from "./agent-model-select.js";
 import { taskStateLabel } from "./task-metrics.js";
 import { LocalModelSelect } from "./local-model-select.js";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -224,9 +223,7 @@ function agentActivity(
   managerActivity?: string | null,
 ) {
   const role = canonicalDev(agent.baseRole || agent.id);
-  const own = tasks
-    .filter((t) => instanceOf(t) === agent.id)
-    .map((t) => ({ ...t, agentId: role }));
+  const own = tasks.map((t) => ({ ...t, agentId: role }));
   const activity = devActivity(role, own, now);
   const originalTask = activity.task
     ? tasks.find((t) => t.id === activity.task!.id)
@@ -247,27 +244,24 @@ function agentActivity(
 function DevActor({
   id,
   instance,
-  tasks,
+  activity,
   managerActivity,
   managerGateway,
   onClick,
   onRemove,
-  now,
   home,
   approvalTarget,
 }: {
   id: DevId;
   instance: AgentDefinition;
-  tasks: Task[];
+  activity: ReturnType<typeof agentActivity>;
   managerActivity?: string | null;
   managerGateway?: boolean;
   onClick: () => void;
   onRemove: () => void;
-  now: number;
   home: { x: number; y: number };
   approvalTarget?: { x: number; y: number };
 }) {
-  const activity = agentActivity(instance, tasks, now, managerActivity);
   const managerBusy = ownsManagerActivity(instance.id, managerActivity);
   const phase = managerBusy
     ? managerActivity?.startsWith("local preparation")
@@ -303,6 +297,7 @@ function DevActor({
       setPosition(target);
       return;
     }
+    if (pos.current.x === target.x && pos.current.y === target.y) return;
     const start = performance.now(),
       from = pos.current;
     let frame = 0;
@@ -527,7 +522,8 @@ function Desk({ id }: { id: DevId }) {
   );
 }
 function Scene({
-  tasks,
+  boardTasks,
+  activities,
   agents,
   globalTasks,
   roomName,
@@ -541,7 +537,8 @@ function Scene({
   managerActivity,
   now,
 }: {
-  tasks: Task[];
+  boardTasks: Task[];
+  activities: Map<string, ReturnType<typeof agentActivity>>;
   globalTasks: Task[];
   agents: AgentDefinition[];
   roomName: string;
@@ -560,7 +557,7 @@ function Scene({
   const approvalTargets = cloudApprovalTargets(
     agents
       .filter((a) => {
-        const activity = agentActivity(a, tasks, now, managerActivity);
+        const activity = activities.get(a.id)!;
         return (
           activity.state === "awaiting_approval" &&
           (activity.task?.provider === "cloud" ||
@@ -597,19 +594,6 @@ function Scene({
       /planning|routing|preparation|manager chat|epic review/i.test(
         managerActivity,
       ));
-  const boardTasks = tasks.filter(
-    (t) =>
-      [
-        "queued",
-        "waiting_dependency",
-        "awaiting_approval",
-        "blocked",
-        "connecting",
-        "running",
-        "validating",
-      ].includes(t.state) ||
-      (t.state === "draft" && !!(t.intake || t.epic)),
-  );
   const cloudRunning = globalTasks.some(
     (t) =>
       t.provider === "cloud" && ["connecting", "running"].includes(t.state),
@@ -1275,8 +1259,7 @@ function Scene({
           instance={agent}
           home={homes[agent.id]}
           approvalTarget={approvalTargets[agent.id]}
-          tasks={tasks}
-          now={now}
+          activity={activities.get(agent.id)!}
           managerActivity={managerActivity}
           managerGateway={managerGateway && !managerLocal}
           onClick={() => onDev(agent.id)}
@@ -1314,11 +1297,20 @@ export function StudioWorld({
   onChanged: () => void;
   onError: (message: string) => void;
 }) {
-  const tasks = snapshot.tasks.filter(
-    (t) =>
-      t.projectId === projectId &&
-      departmentOf(t) === departmentId &&
-      !snapshot.clearedTaskIds?.includes(t.id),
+  const globalTasks = useMemo(() => {
+    const hidden = new Set(snapshot.clearedTaskIds);
+    const projects = new Set(snapshot.projects.map((project) => project.id));
+    return snapshot.tasks.filter(
+      (task) => projects.has(task.projectId) && !hidden.has(task.id),
+    );
+  }, [snapshot.projects, snapshot.tasks, snapshot.clearedTaskIds]);
+  const tasks = useMemo(
+    () =>
+      globalTasks.filter(
+        (task) =>
+          task.projectId === projectId && departmentOf(task) === departmentId,
+      ),
+    [globalTasks, projectId, departmentId],
   );
   const room = snapshot.organization?.departments.find(
     (d) => d.id === departmentId,
@@ -1358,18 +1350,50 @@ export function StudioWorld({
     kind: "dev" | "station" | "board" | "task";
     id: string;
   }>();
-  const [logs, setLogs] = useState<StudioEvent[]>([]);
+  const [boardView, setBoardView] = useState<
+    "Current" | "Needs review" | "History"
+  >("Current");
+  const [fromBoard, setFromBoard] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const opener = useRef<Element | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const inspect = (kind: "dev" | "station" | "board" | "task", id: string) => {
+    if (!selection) opener.current = document.activeElement;
+    setFromBoard(kind === "task" && selection?.kind === "board");
+    setSelection({ kind, id });
+  };
+  const openBoard = (view: typeof boardView) => {
+    setBoardView(view);
+    inspect("board", "room");
+  };
+  const closeInspector = () => {
+    setSelection(undefined);
+    const target = opener.current;
+    if (target instanceof HTMLElement || target instanceof SVGElement)
+      target.focus();
+  };
+  useEffect(() => {
+    if (selection) closeButton.current?.focus({ preventScroll: true });
+  }, [selection]);
+  const grouped = useMemo(() => {
+    const groups = new Map<string, Task[]>();
+    for (const task of tasks) {
+      const id = instanceOf(task);
+      if (!id) continue;
+      const group = groups.get(id);
+      if (group) group.push(task);
+      else groups.set(id, [task]);
+    }
+    return groups;
+  }, [tasks]);
+  const activities = new Map(
+    agents.map((agent) => [
+      agent.id,
+      agentActivity(agent, grouped.get(agent.id) || [], now, managerActivity),
+    ]),
+  );
   const activity =
-    selection?.kind === "dev"
-      ? agents.find((a) => a.id === selection.id)
-        ? agentActivity(
-            agents.find((a) => a.id === selection.id)!,
-            tasks,
-            now,
-            managerActivity,
-          )
-        : undefined
-      : undefined;
+    selection?.kind === "dev" ? activities.get(selection.id) : undefined;
   const selectedTask =
     selection?.kind === "task"
       ? tasks.find((t) => t.id === selection.id)
@@ -1379,19 +1403,9 @@ export function StudioWorld({
       ? agents.find((a) => a.id === selection.id)
       : undefined;
   useEffect(() => {
-    let stale = false;
-    if (selectedTask)
-      void studioRequest<StudioEvent[]>(`/tasks/${selectedTask.id}/events`)
-        .then((rows) => {
-          if (!stale) setLogs(rows);
-        })
-        .catch((e) => onError(e.message));
-    else setLogs([]);
-    return () => {
-      stale = true;
-    };
-  }, [selectedTask?.id, snapshot.events.at(-1)?.id]);
-  useEffect(() => setSelection(undefined), [projectId]);
+    setSelection(undefined);
+    setBoardView("Current");
+  }, [projectId, departmentId]);
   useEffect(() => {
     if (
       selection?.kind === "task" &&
@@ -1399,16 +1413,31 @@ export function StudioWorld({
     )
       setSelection(undefined);
   }, [snapshot.clearedTaskIds, selection]);
-  const current = tasks.filter((t) =>
-    ["connecting", "running", "validating"].includes(t.state),
+  const current = tasks.filter(
+    (t) =>
+      [
+        "queued",
+        "waiting_dependency",
+        "awaiting_approval",
+        "blocked",
+        "connecting",
+        "running",
+        "validating",
+      ].includes(t.state) ||
+      (t.state === "draft" && !!(t.epic || t.intake)),
   );
-  const queued = tasks.filter((t) =>
-    ["queued", "waiting_dependency", "draft"].includes(t.state),
+  const reviews = current.filter(
+    (t) =>
+      t.state === "awaiting_approval" || t.epic?.phase === "awaiting_owner",
   );
-  const approvals = tasks.filter((t) => t.state === "awaiting_approval");
-  const failed = tasks.filter((t) =>
-    ["failed", "interrupted"].includes(t.state),
+  const history = tasks.filter((t) =>
+    ["completed", "failed", "cancelled", "interrupted"].includes(t.state),
   );
+  const boardLists = {
+    Current: current,
+    "Needs review": reviews,
+    History: history,
+  };
   const action = async (path: string, body: unknown = {}) => {
     try {
       await studioRequest(path, body);
@@ -1426,7 +1455,7 @@ export function StudioWorld({
         </div>
         <button className="button primary" onClick={onDirector}>
           <MessageCircle size={15} />
-          Talk to the Director
+          Create a task
         </button>
       </div>
       <div
@@ -1461,19 +1490,51 @@ export function StudioWorld({
         <button className="button" onClick={() => onSkills?.()}>
           Agent library
         </button>
+        <button className="button" onClick={() => openBoard("Current")}>
+          Task board · {current.length} current
+        </button>
+        {!!reviews.length && (
+          <button
+            className="button world-review-shortcut"
+            onClick={() => openBoard("Needs review")}
+          >
+            Needs review · {reviews.length}
+          </button>
+        )}
+      </div>
+      <details className="world-help">
+        <summary>Explore the office</summary>
+        <p>
+          Select an agent or their name below the map to see their work. Open
+          the task board to review requests and results. Select a server station
+          to check its connection. On smaller screens, swipe across the map to
+          reach the stations.
+        </p>
+      </details>
+      <div className="world-map-jumps" role="group" aria-label="Map shortcuts">
         <button
-          className="button"
-          onClick={() => setSelection({ kind: "board", id: "all" })}
+          className="button small"
+          aria-controls="studio-office-map"
+          onClick={() => stage.current?.scrollTo({ left: 0 })}
         >
-          Task board · {current.length} active · {approvals.length} approvals
+          Office
+        </button>
+        <button
+          className="button small"
+          aria-controls="studio-office-map"
+          onClick={() => {
+            const map = stage.current;
+            if (map) map.scrollTo({ left: map.scrollWidth });
+          }}
+        >
+          Server room
         </button>
       </div>
-      <div className="world-stage">
+      <div ref={stage} id="studio-office-map" className="world-stage">
         <Scene
-          tasks={tasks}
-          globalTasks={snapshot.tasks.filter((t) =>
-            snapshot.projects.some((p) => p.id === t.projectId),
-          )}
+          boardTasks={current}
+          activities={activities}
+          globalTasks={globalTasks}
           agents={agents}
           roomName={room?.name || "General Workspace"}
           health={health}
@@ -1481,20 +1542,23 @@ export function StudioWorld({
           gatewayError={gatewayError}
           now={now}
           managerActivity={managerActivity}
-          onDev={(id) => setSelection({ kind: "dev", id })}
+          onDev={(id) => inspect("dev", id)}
           onRemove={(id) => void action(`/org/instances/${id}/remove`)}
-          onStation={(id) => setSelection({ kind: "station", id })}
-          onBoard={() => setSelection({ kind: "board", id: "all" })}
+          onStation={(id) => inspect("station", id)}
+          onBoard={() => openBoard("Current")}
         />
       </div>
       <div className="world-roster" aria-label="Accessible Dev controls">
         {agents.map((role) => {
-          const a = agentActivity(role, tasks, now, managerActivity);
+          const a = activities.get(role.id)!;
           return (
             <button
               aria-label={`${role.name} details`}
               key={role.id}
-              onClick={() => setSelection({ kind: "dev", id: role.id })}
+              aria-pressed={
+                selection?.kind === "dev" && selection.id === role.id
+              }
+              onClick={() => inspect("dev", role.id)}
               style={{ "--dev-accent": role.accent } as React.CSSProperties}
             >
               <span className="roster-dot" />
@@ -1505,7 +1569,16 @@ export function StudioWorld({
         })}
       </div>
       {selection && (
-        <aside className="world-inspector" aria-label="Studio World inspector">
+        <aside
+          className="world-inspector"
+          aria-label="Studio World inspector"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !event.defaultPrevented) {
+              event.stopPropagation();
+              closeInspector();
+            }
+          }}
+        >
           <header>
             <div>
               <span className="eyebrow">
@@ -1524,18 +1597,27 @@ export function StudioWorld({
                     ? selection.id.replace("model:", "")
                     : selection.kind === "task"
                       ? "Task inspector"
-                      : "Director’s board")}
+                      : "Room task board")}
               </h2>
             </div>
             <button
               className="icon-button"
+              ref={closeButton}
               aria-label="Close Studio World inspector"
-              onClick={() => setSelection(undefined)}
+              onClick={closeInspector}
             >
               <X size={18} />
             </button>
           </header>
           <div className="inspector-scroll">
+            {fromBoard && selectedTask && (
+              <button
+                className="text-button"
+                onClick={() => openBoard(boardView)}
+              >
+                ← Back to task board
+              </button>
+            )}
             {selectedTask && <SpecialistPlan task={selectedTask} />}
             {selectedTask?.state === "awaiting_approval" && (
               <ApprovalRequest
@@ -1647,44 +1729,59 @@ export function StudioWorld({
                 gatewayError={gatewayError}
                 onModelChanged={onChanged}
                 onError={onError}
-                tasks={snapshot.tasks}
-                onTask={(id) => setSelection({ kind: "task", id })}
+                tasks={globalTasks}
+                onTask={(id) =>
+                  tasks.some((task) => task.id === id)
+                    ? inspect("task", id)
+                    : onTask(id)
+                }
               />
             )}
             {selection.kind === "board" && (
               <>
-                <p>
-                  Dependencies, priority and approvals come from the same
-                  persistent queue as the dashboard.
-                </p>
-                <button className="button primary" onClick={onDirector}>
-                  <ClipboardList size={15} />
-                  Open Project Manager planning
-                </button>
-                <div className="inspector-board">
-                  {(selection.id === "approvals" ? approvals : tasks).map(
-                    (t) => (
+                <div
+                  className="world-board-filters"
+                  role="group"
+                  aria-label="Board view"
+                >
+                  {(["Current", "Needs review", "History"] as const).map(
+                    (view) => (
                       <button
-                        key={t.id}
-                        onClick={() => setSelection({ kind: "task", id: t.id })}
+                        className="button small"
+                        key={view}
+                        aria-pressed={boardView === view}
+                        onClick={() => setBoardView(view)}
                       >
-                        <strong>{t.title}</strong>
-                        <small>
-                          {t.agentId} · {t.provider.toUpperCase()} · priority{" "}
-                          {t.priority ?? 50}
-                        </small>
-                        <span className={`badge ${t.state}`}>
-                          {taskStateLabel(t)}
-                        </span>
+                        {view} · {boardLists[view].length}
                       </button>
                     ),
                   )}
-                  {!(selection.id === "approvals" ? approvals : tasks)
-                    .length && (
+                </div>
+                <div className="inspector-board">
+                  {boardLists[boardView].map((t) => (
+                    <button key={t.id} onClick={() => inspect("task", t.id)}>
+                      <strong>{t.title}</strong>
+                      <small>
+                        {[
+                          t.reference,
+                          t.assignment?.instanceName ||
+                            (t.epic ? "Project Manager" : undefined),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </small>
+                      <span className={`badge ${t.state}`}>
+                        {taskStateLabel(t)}
+                      </span>
+                    </button>
+                  ))}
+                  {!boardLists[boardView].length && (
                     <p>
-                      {selection.id === "approvals"
-                        ? "No pending approvals."
-                        : "No tasks in this workspace."}
+                      {boardView === "History"
+                        ? "No finished tasks in this room."
+                        : boardView === "Needs review"
+                          ? "Nothing is waiting for review."
+                          : "No current work in this room."}
                     </p>
                   )}
                 </div>
@@ -1714,6 +1811,12 @@ export function StudioWorld({
                       {stateLabel(selectedTask.state)}
                     </span>
                   </>
+                )}
+                {selectedTask.result && (
+                  <section aria-label="Specialist report">
+                    <h4>Specialist report</h4>
+                    <pre className="inspector-log">{selectedTask.result}</pre>
+                  </section>
                 )}
                 <details className="compact-details">
                   <summary>Execution details</summary>
@@ -1749,12 +1852,13 @@ export function StudioWorld({
                   </dl>
                 </details>
                 {selectedTask.state !== "awaiting_approval" && (
-                  <>
-                    <h4>Reviewed scope</h4>
+                  <details className="compact-details">
+                    <summary>Task instructions</summary>
                     <pre className="inspector-prompt">
-                      {selectedTask.prompt}
+                      {selectedTask.intake?.originalPrompt ||
+                        selectedTask.prompt}
                     </pre>
-                  </>
+                  </details>
                 )}
                 {!!selectedTask.dependencies?.length && (
                   <>
@@ -1766,7 +1870,7 @@ export function StudioWorld({
                           <button
                             className="dependency-link"
                             key={id}
-                            onClick={() => setSelection({ kind: "task", id })}
+                            onClick={() => inspect("task", id)}
                           >
                             {dep?.title || id}
                             <span className={`badge ${dep?.state}`}>
@@ -1856,9 +1960,9 @@ export function StudioWorld({
                 {selectedTask.changeError && (
                   <p className="error-text">{selectedTask.changeError}</p>
                 )}
-                <h4>QA report</h4>
-                {selectedTask.validation ? (
+                {selectedTask.validation && (
                   <>
+                    <h4>QA report</h4>
                     <p>
                       <span
                         className={`badge ${selectedTask.validation.state}`}
@@ -1876,19 +1980,12 @@ export function StudioWorld({
                       ) || "Waiting for engine output"}
                     </pre>
                   </>
-                ) : (
-                  <p className="subtle">No linked validation report.</p>
                 )}
-                <h4>Recent real events</h4>
-                <pre className="inspector-log" aria-label="Dev recent logs">
-                  {logs
-                    .slice(-15)
-                    .map(
-                      (e) =>
-                        `[${new Date(e.createdAt).toLocaleTimeString()}] ${e.kind}\n${e.message}\n`,
-                    )
-                    .join("\n") || "No task events yet."}
-                </pre>
+                <TaskEvents
+                  key={selectedTask.id}
+                  taskId={selectedTask.id}
+                  events={snapshot.events}
+                />
                 <button
                   className="button"
                   onClick={() => onTask(selectedTask.id)}
@@ -1904,6 +2001,65 @@ export function StudioWorld({
     </div>
   );
 }
+function TaskEvents({
+  taskId,
+  events,
+}: {
+  taskId: string;
+  events: StudioEvent[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [logs, setLogs] = useState<StudioEvent[]>();
+  const [error, setError] = useState("");
+  const latest = open
+    ? events.reduce(
+        (last, event) =>
+          event.taskId === taskId ? Math.max(last, event.id) : last,
+        0,
+      )
+    : 0;
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    void studioRequest<StudioEvent[]>(`/tasks/${taskId}/events`)
+      .then((rows) => {
+        if (current) {
+          setLogs(rows);
+          setError("");
+        }
+      })
+      .catch((e) => {
+        if (current) setError(e.message);
+      });
+    return () => {
+      current = false;
+    };
+  }, [open, taskId, latest]);
+  return (
+    <details
+      className="compact-details"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Recent task events</summary>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : (
+        <pre className="inspector-log" aria-label="Dev recent logs">
+          {logs
+            ? logs
+                .slice(-15)
+                .map(
+                  (e) =>
+                    `[${new Date(e.createdAt).toLocaleTimeString()}] ${e.kind}\n${e.message}\n`,
+                )
+                .join("\n") || "No task events yet."
+            : "Loading events…"}
+        </pre>
+      )}
+    </details>
+  );
+}
+
 function StationDetails({
   id,
   health,

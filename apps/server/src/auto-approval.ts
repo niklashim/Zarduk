@@ -52,7 +52,12 @@ export function autoApprovalApi(
     if (!task.assignment || task.risk === "high" || riskyOperation(task.prompt))
       return false;
     if (task.approvalType === "review")
-      return task.provider === "local" && Boolean(task.intake?.plan);
+      return (
+        task.provider === "local" &&
+        (Boolean(task.intake?.plan) ||
+          (task.intake?.workflow === "single" &&
+            task.intake.phase === "awaiting_review"))
+      );
     return (
       task.approvalType === "cloud" &&
       task.provider === "cloud" &&
@@ -86,15 +91,14 @@ export function autoApprovalApi(
     if (stopped || approving || !store.db.isOpen) return;
     const enabled = scopes();
     if (!enabled.length) return;
+    const pending = store.tasksInStates("awaiting_approval");
+    if (!pending.length) return;
     const rooms = store.records<Department>("department");
-    const task = store
-      .tasks()
-      .reverse()
-      .find(
-        (item) =>
-          (retryAt.get(item.id) || 0) <= Date.now() &&
-          allowed(item, enabled, rooms),
-      );
+    const task = pending.find(
+      (item) =>
+        (retryAt.get(item.id) || 0) <= Date.now() &&
+        allowed(item, enabled, rooms),
+    );
     if (!task) return;
 
     const check = () => {

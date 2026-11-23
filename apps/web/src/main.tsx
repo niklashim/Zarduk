@@ -6,9 +6,9 @@ import { StudioAgents } from "./studio-agents.js";
 import { taskDuration, taskTokens, taskStateLabel } from "./task-metrics.js";
 import { EpicBackLink, EpicDetails, TaskComments } from "./epics.js";
 import { RoomChat } from "./conversations.js";
-import { CodexConnection } from "./codex-connection.js";
+import { ConnectionGuides } from "./connection-guides.js";
 import {
-  ownsManagerActivity,
+  skillIssues,
   departmentOf,
 } from "../../../packages/shared/src/context.js";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -118,6 +118,21 @@ const time = (value: string) =>
     hour12: false,
   });
 const bytes = (value: number) => `${(value / 1024 ** 3).toFixed(1)} GB`;
+const workFilters = [
+  "All",
+  "Running",
+  "Queued",
+  "Needs review",
+  "Blocked",
+] as const;
+type WorkFilter = (typeof workFilters)[number];
+const emptyWork: Record<WorkFilter, string> = {
+  All: "No current tasks",
+  Running: "No tasks are running",
+  Queued: "The execution queue is empty",
+  "Needs review": "Nothing is waiting for review",
+  Blocked: "No blocked tasks",
+};
 const active = (task: Task) =>
   ["connecting", "running", "validating"].includes(task.state);
 function Dot({ ok, muted = false }: { ok?: boolean; muted?: boolean }) {
@@ -157,6 +172,7 @@ function Panel({
   );
 }
 function App() {
+  const [workFilter, setWorkFilter] = useState<WorkFilter>("All");
   const [page, setPage] = useState<Page>("Studio");
   const [executionMode, setExecutionMode] = useState<ExecutionMode>(() => {
     const saved = localStorage.getItem("zarduk.executionMode");
@@ -268,7 +284,7 @@ function App() {
       void refresh();
       void refreshHealth();
     }, 10000);
-    const events = new EventSource("/api/events");
+    const events = new EventSource("/api/events?replay=live");
     let debounce: ReturnType<typeof setTimeout>;
     events.addEventListener("connected", () => {
       setConnected(true);
@@ -390,22 +406,31 @@ function App() {
     state.organization?.instances.filter(
       (a) => a.departmentId === departmentId && !a.removedAt && a.enabled,
     ) || [];
-  const busyAgents = new Set(
-    roomMembers
-      .filter(
-        (a) =>
-          ownsManagerActivity(a.id, state.managerActivity) ||
-          running.some((t) => (t.agentInstanceId || t.agentId) === a.id),
-      )
-      .map((a) => a.id),
-  );
-  const queue = tasks.filter(
+  const currentWork = tasks.filter(
     (t) =>
-      ["queued", "waiting_dependency", "awaiting_approval", "blocked"].includes(
-        t.state,
-      ) ||
-      (t.state === "draft" && !!(t.intake || t.epic)),
+      !clearedIds.has(t.id) &&
+      (active(t) ||
+        [
+          "queued",
+          "waiting_dependency",
+          "awaiting_approval",
+          "blocked",
+        ].includes(t.state) ||
+        (t.state === "draft" && !!(t.intake || t.epic))),
   );
+  const workByFilter: Record<WorkFilter, Task[]> = {
+    All: currentWork,
+    Running: running,
+    Queued: currentWork.filter((t) => t.state === "queued"),
+    "Needs review": currentWork.filter(
+      (t) =>
+        t.state === "awaiting_approval" || t.epic?.phase === "awaiting_owner",
+    ),
+    Blocked: currentWork.filter(
+      (t) => t.state === "blocked" || t.epic?.phase === "blocked",
+    ),
+  };
+  const visibleWork = workByFilter[workFilter];
   const project = state.projects.find((p) => p.id === projectId);
   const autoApprove =
     state.autoApprovalScopes?.some(
@@ -431,7 +456,6 @@ function App() {
       setChangingAutoApproval(false);
     }
   };
-  const managerOnline = health?.ollama.status === "online";
   const workerOnline = health?.opencode.status === "online";
   const chatBusy = messages.some((m) => m.state === "streaming");
   const selected = state.tasks.find((t) => t.id === selectedRun);
@@ -563,9 +587,9 @@ function App() {
     setSelectedRun(id);
     setPage("Tasks");
   };
-  const taskList = (all = false) => (
+  const taskList = () => (
     <div className="task-list">
-      {(all ? historyTasks : [...running, ...queue]).map((task) => (
+      {visibleWork.map((task) => (
         <article className="task" key={task.id}>
           <span className={`agent-icon ${active(task) ? "working" : ""}`}>
             <Code2 size={20} />
@@ -579,6 +603,12 @@ function App() {
             </button>
             <p>
               <Radio size={12} />
+              {task.reference && (
+                <>
+                  <code className="task-reference">{task.reference}</code>{" "}
+                  ·{" "}
+                </>
+              )}
               {task.epic ? (
                 "Epic · Project Manager"
               ) : (
@@ -635,10 +665,19 @@ function App() {
           )}
         </article>
       ))}
-      {(all ? historyTasks : [...running, ...queue]).length === 0 && (
+      {visibleWork.length === 0 && (
         <div className="empty tasks-empty">
-          <strong>No current tasks</strong>
-          <p>Submit a task above to get started.</p>
+          <strong>{emptyWork[workFilter]}</strong>
+          {workFilter === "All" ? (
+            <p>Submit a task above to get started.</p>
+          ) : (
+            <button
+              className="text-button"
+              onClick={() => setWorkFilter("All")}
+            >
+              Show all current work
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -1003,56 +1042,74 @@ function App() {
             onError={setError}
           />
         )}
-        {page === "Studio" && (
+        <div hidden={page !== "Studio"}>
           <div className="studio-simple">
-            <div className="studio-metrics" aria-label="Studio activity">
-              <div>
-                <span>Tokens left</span>
-                <strong>—</strong>
-                <small>Provider quota unavailable</small>
-              </div>
-              <div>
-                <span>Agents active</span>
-                <strong>{state.organization ? busyAgents.size : "—"}</strong>
-              </div>
-              <div>
-                <span>Agents idle</span>
-                <strong>
-                  {state.organization
-                    ? roomMembers.length - busyAgents.size
-                    : "—"}
-                </strong>
-              </div>
-              <div>
-                <span>Queued</span>
-                <strong>
-                  {
-                    tasks.filter((t) =>
-                      [
-                        "queued",
-                        "waiting_dependency",
-                        "awaiting_approval",
-                        "blocked",
-                      ].includes(t.state),
-                    ).length
+            <div className="studio-composers">
+              {(["quick", "epic"] as const).map((kind) => (
+                <RoutingPanel
+                  key={JSON.stringify([departmentId, projectId, kind])}
+                  epic={kind === "epic"}
+                  specialists={
+                    kind === "quick"
+                      ? roomMembers.filter(
+                          (member) =>
+                            member.permissions.projectIds.includes(projectId) &&
+                            (executionMode !== "local" ||
+                              member.executionTool !== "codex") &&
+                            !skillIssues(
+                              member,
+                              state.organization?.skills || [],
+                            ).length &&
+                            state.organization?.templates.some(
+                              (template) =>
+                                template.id === member.templateId &&
+                                template.baseRole !== "dev_manager",
+                            ),
+                        )
+                      : []
                   }
-                </strong>
-              </div>
+                  projectId={projectId}
+                  departmentId={departmentId}
+                  executionMode={executionMode}
+                  onTask={(task) => {
+                    setDepartmentId(departmentOf(task));
+                    setProjectId(task.projectId);
+                    setSelectedRun(task.id);
+                    setPage("Tasks");
+                    void refresh();
+                  }}
+                  onError={setError}
+                />
+              ))}
             </div>
-            <RoutingPanel
-              executionMode={executionMode}
-              projectId={projectId}
-              departmentId={departmentId}
-              agents={allAgents.length ? allAgents : agents}
-              onTask={(task) => {
-                setDepartmentId(departmentOf(task));
-                setProjectId(task.projectId);
-                setSelectedRun(task.id);
-                setPage("Tasks");
-                void refresh();
-              }}
-              onError={setError}
-            />
+            <details className="workflow-help">
+              <summary>Which workflow should I use?</summary>
+              <dl>
+                <div>
+                  <dt>Quick task</dt>
+                  <dd>
+                    For one change, such as moving a toolbar. Type @ to choose a
+                    specialist, or let the manager assign one. Select “Review a
+                    plan first” to see proposed steps before the run.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Epic</dt>
+                  <dd>
+                    For a goal with several stages. The manager assigns work and
+                    reviews each handoff. Open the epic in Tasks to give
+                    feedback or approve the final result.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Room Chat</dt>
+                  <dd>
+                    Tag a specialist for a direct assignment or ask for a status
+                    update. You can open the linked task from their reply.
+                  </dd>
+                </div>
+              </dl>
+            </details>
             <Panel
               title="Current work"
               icon={ListTodo}
@@ -1065,10 +1122,27 @@ function App() {
                 </button>
               }
             >
-              {taskList(false)}
+              <div
+                className="work-filters"
+                role="group"
+                aria-label="Studio activity"
+              >
+                {workFilters.map((label) => (
+                  <button
+                    type="button"
+                    key={label}
+                    aria-pressed={workFilter === label}
+                    onClick={() => setWorkFilter(label)}
+                  >
+                    {label}{" "}
+                    <span>{loading ? "—" : workByFilter[label].length}</span>
+                  </button>
+                ))}
+              </div>
+              {page === "Studio" && taskList()}
             </Panel>
           </div>
-        )}
+        </div>
         {page === "Room Chat" && currentRoom && project && (
           <RoomChat
             departmentId={departmentId}
@@ -1077,6 +1151,17 @@ function App() {
             name={currentRoom.name}
             members={roomMembers.filter((agent) =>
               agent.permissions.projectIds.includes(projectId),
+            )}
+            epics={tasks.flatMap((task) =>
+              task.epic && task.reference && !clearedIds.has(task.id)
+                ? [
+                    {
+                      id: task.id,
+                      reference: task.reference,
+                      title: task.title,
+                    },
+                  ]
+                : [],
             )}
             openTask={openRun}
           />
@@ -1154,7 +1239,12 @@ function App() {
                 {!epicHistory.length && (
                   <button
                     className="text-button run-list-group"
-                    onClick={() => setPage("Studio")}
+                    onClick={() => {
+                      setPage("Studio");
+                      requestAnimationFrame(() =>
+                        document.getElementById("epic-goal")?.focus(),
+                      );
+                    }}
                   >
                     Start an epic in Studio <ArrowRight size={13} />
                   </button>
@@ -1173,6 +1263,14 @@ function App() {
                       >
                         <strong>{t.title}</strong>
                         <small>
+                          {t.reference && (
+                            <>
+                              <code className="task-reference">
+                                {t.reference}
+                              </code>{" "}
+                              ·{" "}
+                            </>
+                          )}
                           {t.epic ? (
                             "Epic · Project Manager"
                           ) : (
@@ -1220,9 +1318,15 @@ function App() {
             <Panel
               title={selected?.title || "Task details"}
               icon={Terminal}
+              className="task-detail-panel"
               extra={
                 selected && (
-                  <>
+                  <div className="task-detail-meta">
+                    {selected.reference && (
+                      <code className="task-reference">
+                        {selected.reference}
+                      </code>
+                    )}
                     <Badge
                       state={selected.state}
                       label={taskStateLabel(selected)}
@@ -1246,7 +1350,7 @@ function App() {
                           {selected.epic ? "Hide epic" : "Delete task"}
                         </button>
                       )}
-                  </>
+                  </div>
                 )
               }
             >
@@ -1268,6 +1372,11 @@ function App() {
                       )
                     }
                     openTask={openRun}
+                    onDeleted={() =>
+                      setSelectedRun((current) =>
+                        current === selected.id ? undefined : current,
+                      )
+                    }
                     refresh={() => void refresh()}
                     onError={setError}
                   />
@@ -1313,6 +1422,26 @@ function App() {
                         Model <b>{selected.model}</b>
                       </span>
                     </div>
+                    {selected.result && !selected.epicId && (
+                      <section
+                        className="specialist-report"
+                        aria-label="Specialist report"
+                      >
+                        <h3>Specialist report</h3>
+                        <pre>{selected.result}</pre>
+                      </section>
+                    )}
+                    {selected.state === "awaiting_approval" && (
+                      <section
+                        className="approval-instruction"
+                        aria-label="Requested work"
+                      >
+                        <h3>Requested work</h3>
+                        <pre className="task-instruction">
+                          {selected.intake?.originalPrompt || selected.prompt}
+                        </pre>
+                      </section>
+                    )}
                     <SpecialistPlan task={selected} />
                     {!selectedArchived && (
                       <CloudTaskControls
@@ -1321,12 +1450,14 @@ function App() {
                         onError={setError}
                       />
                     )}
-                    <details className="compact-details">
-                      <summary>Task instruction</summary>
-                      <pre className="task-instruction">
-                        {selected.intake?.originalPrompt || selected.prompt}
-                      </pre>
-                    </details>
+                    {selected.state !== "awaiting_approval" && (
+                      <details className="compact-details">
+                        <summary>Task instruction</summary>
+                        <pre className="task-instruction">
+                          {selected.intake?.originalPrompt || selected.prompt}
+                        </pre>
+                      </details>
+                    )}
                     {selected.error && (
                       <p className="error-text">{selected.error}</p>
                     )}
@@ -1500,11 +1631,41 @@ function App() {
         )}
         {page === "Logs" && activityPanel}
         {page === "Connectors" && (
+          <Panel title="Provider connections" icon={Settings2}>
+            {settings ? (
+              <ConnectionGuides
+                settings={settings}
+                health={health}
+                onChanged={refreshHealth}
+                onError={setError}
+                onDraft={newTask}
+              />
+            ) : (
+              <p className="detail-content">Loading connection settings…</p>
+            )}
+          </Panel>
+        )}
+        {page === "Connectors" && (
           <>
             <details className="compact-details panel">
               <summary>Workspace</summary>
               <Panel title="Workspace files" icon={FolderGit2}>
                 <div className="detail-content">
+                  {settings && (
+                    <details className="compact-details">
+                      <summary>Environment settings</summary>
+                      <dl className="settings-list">
+                        {Object.entries(settings)
+                          .filter(([key]) => !key.startsWith("claude"))
+                          .map(([key, value]) => (
+                            <div key={key}>
+                              <dt>{key}</dt>
+                              <dd>{String(value)}</dd>
+                            </div>
+                          ))}
+                      </dl>
+                    </details>
+                  )}
                   <span className="local-tag">AUTHORIZED WORKSPACE</span>
                   <h3>{project?.name}</h3>
                   <p className="path-display">{project?.path}</p>
@@ -1549,64 +1710,6 @@ function App() {
               </Panel>
             </details>
           </>
-        )}
-        {page === "Connectors" && (
-          <div className="detail-layout">
-            <Panel title="Local Connections" icon={Settings2}>
-              <div className="detail-content">
-                <CodexConnection />
-                <details className="compact-details">
-                  <summary>Environment settings</summary>
-                  <p>
-                    Connection endpoints are configured in <code>.env</code>.
-                    Recreate the containers after changing them.
-                  </p>
-                  <dl className="settings-list">
-                    {settings &&
-                      Object.entries(settings).map(([key, value]) => (
-                        <div key={key}>
-                          <dt>{key}</dt>
-                          <dd>{String(value)}</dd>
-                        </div>
-                      ))}
-                  </dl>
-                </details>
-                <button className="button" onClick={() => void refreshHealth()}>
-                  <RefreshCw size={14} />
-                  Check connections
-                </button>
-              </div>
-            </Panel>
-            <Panel title="Connection Diagnostics" icon={Activity}>
-              <div className="detail-content">
-                <h3>Ollama</h3>
-                <LocalModelSelect
-                  health={health}
-                  onChanged={refreshHealth}
-                  onError={setError}
-                />
-                <Badge state={health?.ollama.status || "checking"} />
-                <p>
-                  {health?.ollama.error ||
-                    (managerOnline
-                      ? "Configured manager model is installed and reachable."
-                      : "Start Ollama on your Mac and install the configured model.")}
-                </p>
-                <h4>Installed models</h4>
-                <div className="model-tags">
-                  {health?.ollama.models.map((m) => (
-                    <code key={m}>{m}</code>
-                  ))}
-                </div>
-                <h3>OpenCode</h3>
-                <Badge state={health?.opencode.status || "checking"} />
-                <p>
-                  {health?.opencode.error ||
-                    `Worker CLI: ${health?.opencode.version || "Checking…"}. Actual provider errors are captured per run.`}
-                </p>
-              </div>
-            </Panel>
-          </div>
         )}
         {page === "Connectors" && state.organization && (
           <section className="panel agent-connector-config">

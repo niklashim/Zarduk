@@ -404,7 +404,16 @@ it("serializes editing tasks, records session/exit/file changes, and streams rep
   });
   const last = store.events().at(-2)!.id;
   const abort = new AbortController();
-  const response = await fetch(`${url}/api/events`, {
+  const live = new AbortController();
+  const initial = await fetch(`${url}/api/events?replay=live`, {
+    signal: live.signal,
+  });
+  const first = await initial.body!.getReader().read();
+  live.abort();
+  expect(new TextDecoder().decode(first.value)).toBe(
+    "event: connected\ndata: {}\n\n",
+  );
+  const response = await fetch(`${url}/api/events?replay=live`, {
     headers: { "Last-Event-ID": String(last) },
     signal: abort.signal,
   });

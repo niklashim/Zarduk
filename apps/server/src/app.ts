@@ -1,3 +1,4 @@
+import { claudeSettings, requestClaudeBrief } from "./claude.js";
 import {
   selectSubscriptionModel,
   subscriptionModels,
@@ -100,6 +101,7 @@ export function createApp(store: Store, manager: TaskManager) {
     next();
   });
   const { intake, epics } = organizationApi(app, store, manager);
+  store.backfillTaskReferences();
   const conversations = conversationApi(app, store, intake, epics, manager);
   const autoApprovals = autoApprovalApi(
     app,
@@ -264,8 +266,20 @@ export function createApp(store: Store, manager: TaskManager) {
     }
     res.json(healthCached!.value);
   });
+  app.post("/api/claude/check", async (_req, res) =>
+    res.json(await requestClaudeBrief()),
+  );
+  app.post("/api/claude/brief", async (req, res) => {
+    const { prompt } = z
+      .object({ prompt: z.string().trim().min(1).max(4000) })
+      .strict()
+      .parse(req.body);
+    res.json(await requestClaudeBrief(prompt));
+  });
   app.get("/api/settings", (_req, res) =>
     res.json({
+      ...claudeSettings(),
+      executionBackend: config.executionBackend,
       ollamaUrl: config.ollamaUrl,
       ollamaModel: config.ollamaModel,
       opencodeModel: config.opencodeModel,
@@ -307,7 +321,10 @@ export function createApp(store: Store, manager: TaskManager) {
     res.setHeader("Connection", "keep-alive");
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
-    for (const event of store.events(after, undefined, 2000))
+    // Snapshot clients already receive recent history via /state. Reconnects
+    // with an event ID and standalone stream consumers still receive replay.
+    const replay = after > 0 || req.query.replay !== "live";
+    for (const event of replay ? store.events(after, undefined, 2000) : [])
       res.write(
         `id: ${event.id}\nevent: update\ndata: ${JSON.stringify(event)}\n\n`,
       );

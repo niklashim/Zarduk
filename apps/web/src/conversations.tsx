@@ -1,15 +1,47 @@
 import { useEffect, useRef, useState } from "react";
-import { AtSign, LoaderCircle, MessageSquare, Send, X } from "lucide-react";
-import type { ConversationPost } from "../../../packages/shared/src/conversations.js";
+import {
+  AtSign,
+  Hash,
+  LoaderCircle,
+  MessageSquare,
+  Send,
+  X,
+} from "lucide-react";
+import type {
+  ConversationPost,
+  EpicReference,
+} from "../../../packages/shared/src/conversations.js";
 import type { ExecutionMode } from "../../../packages/shared/src/types.js";
 import { studioRequest } from "./director.js";
+import { completion, typedMentions, type Member } from "./mentions.js";
 import "./conversations.css";
 
-type Member = { id: string; name: string };
+type Suggestion =
+  { kind: "agent"; member: Member } | { kind: "epic"; epic: EpicReference };
+
+function epicMatchRank(epic: EpicReference, query: string) {
+  const reference = epic.reference.toLowerCase();
+  const alias = `epic-${Number(reference.split("-").at(-1))}`;
+  const title = epic.title.toLowerCase();
+  const shorthand = /^epic-(\d+)$/.exec(query);
+  if (
+    query === reference ||
+    (shorthand && alias === `epic-${Number(shorthand[1])}`)
+  )
+    return 0;
+  if (
+    reference.startsWith(query) ||
+    alias.startsWith(query) ||
+    title.startsWith(query)
+  )
+    return 1;
+  return reference.includes(query) || title.includes(query) ? 2 : -1;
+}
 
 function Thread({
   endpoint,
   room,
+  epics,
   openTask,
   readOnly,
 }: {
@@ -20,6 +52,7 @@ function Thread({
     executionMode: ExecutionMode;
     members: Member[];
   };
+  epics: EpicReference[];
   openTask?: (id: string) => void;
   readOnly?: boolean;
 }) {
@@ -34,6 +67,9 @@ function Thread({
   const follow = useRef(true);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [reload, setReload] = useState(0);
+  const [caret, setCaret] = useState(0);
+  const [activeSuggestion, setActiveSuggestion] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -63,16 +99,35 @@ function Thread({
       scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [posts]);
 
-  const mention = room && /(?:^|\s)@([^@\n]{0,40})$/.exec(draft);
-  const suggestions = mention
-    ? room.members
-        .filter(
-          (agent) =>
-            !selected.some((member) => member.id === agent.id) &&
-            agent.name.toLowerCase().includes(mention[1].toLowerCase()),
-        )
-        .slice(0, 6)
-    : [];
+  const fragment = completion(draft, caret);
+  const query = fragment?.query.trim().toLowerCase() || "";
+  const suggestions: Suggestion[] =
+    dismissed ||
+    !fragment ||
+    /^#EPIC-[\w-]+-\d+\s+$/i.test(draft.slice(fragment.start, caret))
+      ? []
+      : fragment.kind === "agent"
+        ? (room && selected.length < 8 ? room.members : [])
+            .filter(
+              (agent) =>
+                !selected.some((member) => member.id === agent.id) &&
+                agent.name.toLowerCase().includes(query),
+            )
+            .slice(0, 6)
+            .map((member) => ({ kind: "agent", member }))
+        : epics
+            .map((epic) => ({ epic, rank: epicMatchRank(epic, query) }))
+            .filter(({ rank }) => rank >= 0)
+            .sort((left, right) => left.rank - right.rank)
+            .slice(0, 6)
+            .map(({ epic }) => ({ kind: "epic", epic }));
+  const activeIndex = Math.min(activeSuggestion, suggestions.length - 1);
+
+  const moveCaret = (position: number) => {
+    setCaret(position);
+    setActiveSuggestion(0);
+    setDismissed(false);
+  };
 
   const toggle = (member: Member) => {
     setSelected((previous) =>
@@ -82,8 +137,30 @@ function Thread({
           ? [...previous, member]
           : previous,
     );
-    if (mention) setDraft(draft.slice(0, mention.index).trimEnd());
     composer.current?.focus();
+  };
+
+  const selectSuggestion = (suggestion: Suggestion) => {
+    if (!fragment) return;
+    const before = draft.slice(0, fragment.start);
+    const after = draft.slice(caret);
+    const insert =
+      suggestion.kind === "epic"
+        ? `#${suggestion.epic.reference}${/^\s|^[.,?!;:)]/.test(after) ? "" : " "}`
+        : "";
+    const prefix =
+      suggestion.kind === "agent" && (!after || /^\s/.test(after))
+        ? before.trimEnd()
+        : before;
+    if (suggestion.kind === "agent") toggle(suggestion.member);
+    setDraft(prefix + insert + after);
+    const position = prefix.length + insert.length;
+    moveCaret(position);
+    setDismissed(true);
+    requestAnimationFrame(() => {
+      composer.current?.focus();
+      composer.current?.setSelectionRange(position, position);
+    });
   };
 
   const send = async () => {
@@ -91,29 +168,8 @@ function Thread({
     if (!content || readOnly) return;
     const mentions = new Set(selected.map((member) => member.id));
     if (room) {
-      for (const match of content.matchAll(/(?:^|\s)@([\w-]+)/g)) {
-        const token = match[1].toLowerCase();
-        const rest = content
-          .slice(match.index + match[0].indexOf("@") + 1)
-          .toLowerCase();
-        const exact = room.members.find(
-          (member) => member.id.toLowerCase() === token,
-        );
-        const byName = room.members.filter((member) => {
-          const name = member.name.toLowerCase();
-          return (
-            rest.startsWith(name) && !/[\w-]/.test(rest[name.length] || "")
-          );
-        });
-        const byFirstName = room.members.filter(
-          (member) => member.name.toLowerCase().split(/\s+/)[0] === token,
-        );
-        const member =
-          exact ||
-          (byName.length === 1 ? byName[0] : undefined) ||
-          (byFirstName.length === 1 ? byFirstName[0] : undefined);
-        if (member) mentions.add(member.id);
-      }
+      for (const { member } of typedMentions(content, room.members))
+        mentions.add(member.id);
       if (mentions.size > 8) {
         setSendError("Mention up to eight agents per message.");
         return;
@@ -143,6 +199,7 @@ function Thread({
           : [...(previous || []), post],
       );
       setDraft("");
+      moveCaret(0);
       setSelected([]);
       setReload((version) => version + 1);
     } catch (error) {
@@ -212,10 +269,20 @@ function Thread({
                         <small className="subtle">{post.model}</small>
                       )}
                     </header>
-                    {!!post.mentions?.length && (
+                    {(!!post.mentions?.length || !!post.epics?.length) && (
                       <div className="conversation-tags">
-                        {post.mentions.map((member) => (
+                        {post.mentions?.map((member) => (
                           <span key={member.id}>@{member.name}</span>
+                        ))}
+                        {post.epics?.map((epic) => (
+                          <button
+                            key={epic.id}
+                            type="button"
+                            title={epic.title}
+                            onClick={() => openTask?.(epic.id)}
+                          >
+                            <Hash size={12} /> {epic.reference}
+                          </button>
                         ))}
                       </div>
                     )}
@@ -316,11 +383,19 @@ function Thread({
                   disabled={sending}
                   placeholder={
                     room
-                      ? "Write a message or type @ to tag an agent"
+                      ? "Type @ for agents or # for epics. Press Tab to complete."
                       : "How is this epic progressing?"
                   }
-                  onChange={(event) => setDraft(event.target.value)}
+                  onChange={(event) => {
+                    setDraft(event.currentTarget.value);
+                    moveCaret(event.currentTarget.selectionStart);
+                  }}
+                  onSelect={(event) => {
+                    if (event.currentTarget.selectionStart !== caret)
+                      moveCaret(event.currentTarget.selectionStart);
+                  }}
                   onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return;
                     if (
                       event.key === "Enter" &&
                       (event.ctrlKey || event.metaKey)
@@ -328,12 +403,25 @@ function Thread({
                       event.preventDefault();
                       if (!sending) void send();
                     } else if (
-                      event.key === "Enter" &&
+                      (event.key === "Enter" || event.key === "Tab") &&
                       !event.shiftKey &&
                       suggestions.length
                     ) {
                       event.preventDefault();
-                      toggle(suggestions[0]);
+                      selectSuggestion(suggestions[activeIndex]);
+                    } else if (
+                      suggestions.length &&
+                      (event.key === "ArrowDown" || event.key === "ArrowUp")
+                    ) {
+                      event.preventDefault();
+                      const direction = event.key === "ArrowDown" ? 1 : -1;
+                      setActiveSuggestion(
+                        (activeIndex + direction + suggestions.length) %
+                          suggestions.length,
+                      );
+                    } else if (suggestions.length && event.key === "Escape") {
+                      event.preventDefault();
+                      setDismissed(true);
                     }
                   }}
                 />
@@ -347,19 +435,56 @@ function Thread({
               {!!suggestions.length && (
                 <div
                   className="conversation-suggestions"
-                  aria-label="Agent mentions"
+                  aria-label={
+                    fragment?.kind === "agent"
+                      ? "Agent mentions"
+                      : "Epic mentions"
+                  }
                 >
-                  {suggestions.map((member) => (
+                  {suggestions.map((suggestion, index) => (
                     <button
-                      key={member.id}
+                      key={
+                        suggestion.kind === "agent"
+                          ? suggestion.member.id
+                          : suggestion.epic.id
+                      }
                       type="button"
-                      className="button"
-                      onClick={() => toggle(member)}
+                      className={
+                        activeIndex === index
+                          ? "button conversation-suggestion-active"
+                          : "button"
+                      }
+                      onClick={() => selectSuggestion(suggestion)}
                     >
-                      <AtSign size={14} /> {member.name}
+                      {suggestion.kind === "agent" ? (
+                        <>
+                          <AtSign size={14} /> {suggestion.member.name}
+                        </>
+                      ) : (
+                        <>
+                          <Hash size={14} />{" "}
+                          <code>{suggestion.epic.reference}</code>{" "}
+                          {suggestion.epic.title}
+                        </>
+                      )}
                     </button>
                   ))}
                 </div>
+              )}
+              {room && (
+                <details className="chat-help">
+                  <summary>How do tags work?</summary>
+                  <p>
+                    Type @ and press Tab to select a teammate, or choose someone
+                    from Room members. Tag one specialist to give them one task.
+                    To check progress, ask “What are you working on?”
+                  </p>
+                  <p>
+                    Type # and choose an epic to reference it. Ask the Project
+                    Manager for a handoff when another specialist should take
+                    over.
+                  </p>
+                </details>
               )}
               {sendError && (
                 <p className="error-text" role="alert">
@@ -405,6 +530,7 @@ export function RoomChat({
   executionMode,
   name,
   members,
+  epics,
   openTask,
 }: {
   departmentId: string;
@@ -412,6 +538,7 @@ export function RoomChat({
   executionMode: ExecutionMode;
   name: string;
   members: Member[];
+  epics: EpicReference[];
   openTask: (id: string) => void;
 }) {
   return (
@@ -419,24 +546,26 @@ export function RoomChat({
       key={`${departmentId}/${projectId}`}
       endpoint={`/studio/rooms/${encodeURIComponent(departmentId)}/chat?projectId=${encodeURIComponent(projectId)}`}
       room={{ name, projectId, executionMode, members }}
+      epics={epics}
       openTask={openTask}
     />
   );
 }
 
 export function EpicConversation({
-  id,
+  epic,
   readOnly,
   openTask,
 }: {
-  id: string;
+  epic: { id: string; title: string; reference?: string };
   readOnly: boolean;
   openTask: (id: string) => void;
 }) {
   return (
     <Thread
-      key={id}
-      endpoint={`/studio/epics/${encodeURIComponent(id)}/messages`}
+      key={epic.id}
+      endpoint={`/studio/epics/${encodeURIComponent(epic.id)}/messages`}
+      epics={epic.reference ? [{ ...epic, reference: epic.reference }] : []}
       readOnly={readOnly}
       openTask={openTask}
     />

@@ -222,9 +222,13 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
       },
     });
     const child = makeTask("Epic-only implementation report");
+    const reportText =
+      "Updated spacing. " +
+      "Details. ".repeat(300) +
+      "Keyboard focus verified.";
     store.patch(child.id, {
       epicId: epic.id,
-      result: "Updated spacing and focus styles.",
+      result: reportText,
     });
     complete(child);
     const other = makeTask("Unrelated operations work", "infra");
@@ -244,6 +248,11 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
     });
     expect(managerContexts).toHaveLength(1);
     expect(managerContexts[0]).toContain(child.title);
+    const reportExcerpt = JSON.parse(managerContexts[0]).tasks[0].report;
+    expect(reportExcerpt).toHaveLength(1800);
+    expect(reportExcerpt).toMatch(/^Updated spacing/);
+    expect(reportExcerpt).toMatch(/Keyboard focus verified\.$/);
+    expect(store.task(child.id).result).toBe(reportText);
     expect(managerContexts[0]).not.toContain(other.title);
     expect(store.task(epic.id).epic?.phase).toBe("awaiting_owner");
     expect(await feed(room)).toEqual([]);
@@ -277,6 +286,58 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
     expect(executed).toEqual(["Check keyboard focus"]);
     expect(await feed(otherRoom)).toEqual([]);
 
+    const reference = store.task(epic.id).reference!;
+    expect(reference).toBe("EPIC-workspace-001");
+    for (const [content, mentions] of [
+      ["How is epic-1 going?", []],
+      [`How is #${reference} going?`, ["studio_manager"]],
+    ] as const) {
+      const id = randomUUID();
+      const linked = await post(room, {
+        id,
+        content,
+        mentions,
+        projectId: "workspace",
+      });
+      expect(linked.status).toBe(202);
+      expect(await linked.json()).toMatchObject({
+        epics: [{ id: epic.id, reference, title: epic.title }],
+      });
+      await vi.waitFor(async () =>
+        expect(
+          (await feed(room)).find((item) => item.replyTo === id),
+        ).toMatchObject({
+          state: "posted",
+          author: "Project Manager",
+        }),
+      );
+      const context = JSON.parse(managerContexts.at(-1)!);
+      expect(context.referencedEpics).toMatchObject([
+        { id: epic.id, reference, status: "awaiting_owner" },
+      ]);
+      expect(context.tasks.map((item: Task) => item.title)).toEqual([
+        child.title,
+      ]);
+    }
+    expect(
+      (
+        await post(otherRoom, {
+          id: randomUUID(),
+          content: `How is ${reference} going?`,
+          projectId: "workspace",
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await post(room, {
+          id: randomUUID(),
+          content: "How is epic-99 going?",
+          projectId: "workspace",
+        })
+      ).status,
+    ).toBe(404);
+
     const cloud = {
       projectId: "workspace",
       id: randomUUID(),
@@ -291,6 +352,7 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
           store.tasks().find((task) => task.title === cloud.content),
         ).toMatchObject({
           agentInstanceId: "studio_engineer",
+          intake: { workflow: "single", phase: "awaiting_review" },
           state: "awaiting_approval",
           approvalType: "cloud",
         });
@@ -307,6 +369,20 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
       id: "studio_ux",
       name: "UX Designer",
     });
+    const single = makeTask("Move the toolbar");
+    store.patch(single.id, {
+      assignment: await assignment(store, "studio_ux"),
+      intake: {
+        requestId: randomUUID(),
+        originalPrompt: single.prompt,
+        fingerprint: "fixture",
+        phase: "awaiting_review",
+        workflow: "single",
+      },
+      changes: [{ kind: "modified", path: "toolbar.tsx" }],
+      result: "Moved and checked the toolbar.",
+    });
+    complete(single);
     const ux = makeTask("Improve the main screen");
     const folder = path.join(workspace, "artifacts/room-chat", ux.id);
     await mkdir(folder, { recursive: true });
@@ -343,6 +419,7 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
       },
       { timeout: 4000 },
     );
+    expect(store.conversationPost(`qa:${single.id}`)).toBeUndefined();
     expect(executed).toHaveLength(2);
     expect(executed[1]).toContain("screen.tsx");
     const report = (await feed(room)).find(

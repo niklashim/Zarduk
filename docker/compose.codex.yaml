@@ -9,7 +9,7 @@ services:
   codex:
     build:
       context: .
-      dockerfile: Dockerfile.codex
+      target: codex-bridge
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

@@ -71,8 +71,8 @@ export async function schedulerResources(store: Store) {
     scope:
       "Ollama-reported allocations; budget is owner policy, not a host free-memory measurement",
     active: store
-      .tasks()
-      .filter((t) => ["connecting", "running", "validating"].includes(t.state))
+      .tasksInStates("connecting", "running", "validating")
+      .reverse()
       .map((t) => ({
         id: t.id,
         departmentId: t.departmentId || "game",

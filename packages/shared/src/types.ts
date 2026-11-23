@@ -65,6 +65,7 @@ export interface Epic {
     | "working"
     | "awaiting_owner"
     | "blocked"
+    | "cancelled"
     | "closed";
   outline: string[];
   activeTaskId?: string;
@@ -76,6 +77,7 @@ export interface Epic {
   feedback?: string;
 }
 export interface Task extends TaskInput {
+  reference?: string;
   epic?: Epic;
   epicId?: string;
   epicStage?: number;
@@ -84,6 +86,8 @@ export interface Task extends TaskInput {
     requestId: string;
     fingerprint: string;
     originalPrompt: string;
+    workflow?: "single";
+    specialistId?: string;
     phase:
       | "queued"
       | "routing"
@@ -163,6 +167,9 @@ export interface ProjectDetails extends Project {
   godot?: string;
 }
 export interface StudioSettings {
+  executionBackend: string;
+  claudeConfigured: boolean;
+  claudeModel: string;
   ollamaUrl: string;
   ollamaModel: string;
   opencodeModel: string;

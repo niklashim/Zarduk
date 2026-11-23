@@ -91,6 +91,14 @@
   color: var(--purple);
   font-size: 12px;
 }
+.conversation-suggestions .conversation-suggestion-active {
+  border-color: var(--purple);
+}
+.task-reference {
+  color: var(--muted);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
 .conversation-screenshots a {
   display: grid;
   gap: 3px;

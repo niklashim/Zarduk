@@ -1,3 +1,0 @@
-# Compatibility alias for older startup commands. The base stack now uses a
-# general workspace; the original game override is archived in docs/legacy/godot.
-services: {}

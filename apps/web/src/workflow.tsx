@@ -1,6 +1,8 @@
 import { useEffect, useState, useRef } from "react";
 import {
   ArrowRight,
+  AtSign,
+  X,
   Check,
   Cloud,
   Code2,
@@ -15,6 +17,8 @@ import type {
   ExecutionMode,
   Task,
 } from "../../../packages/shared/src/types.js";
+
+import { completion, typedMentions, type Member } from "./mentions.js";
 
 async function request<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(
@@ -35,28 +39,65 @@ export function RoutingPanel({
   projectId,
   departmentId,
   executionMode = "auto",
+  epic = false,
+  specialists,
   onTask,
   onError,
 }: {
   projectId: string;
   departmentId?: string;
   executionMode?: ExecutionMode;
-  agents: AgentDefinition[];
+  epic?: boolean;
+  specialists: Member[];
   onTask: (task: Task) => void;
   onError: (message: string) => void;
 }) {
+  const [planned, setPlanned] = useState(false);
+  const fieldId = epic ? "epic-goal" : "quick-task";
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const requestId = useRef(crypto.randomUUID());
+  const [tag, setTag] = useState<Member>();
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const [caret, setCaret] = useState(0);
+  const [highlight, setHighlight] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
+  const fragment =
+    !epic && !tag && !dismissed ? completion(prompt, caret) : undefined;
+  const suggestions =
+    fragment?.kind === "agent"
+      ? specialists
+          .filter(
+            (member) =>
+              member.name
+                .toLowerCase()
+                .includes(fragment.query.trim().toLowerCase()) ||
+              member.id
+                .toLowerCase()
+                .includes(fragment.query.trim().toLowerCase()),
+          )
+          .slice(0, 6)
+      : [];
+  const activeIndex = Math.min(highlight, suggestions.length - 1);
+  const choose = (member: Member) => {
+    if (!fragment) return;
+    const next = prompt.slice(0, fragment.start) + prompt.slice(caret);
+    setPrompt(next);
+    setTag(member);
+    requestAnimationFrame(() => {
+      composer.current?.focus();
+      composer.current?.setSelectionRange(fragment.start, fragment.start);
+    });
+  };
   useEffect(() => {
     requestId.current = crypto.randomUUID();
-  }, [projectId, departmentId, executionMode]);
+  }, [projectId, departmentId, executionMode, planned, tag]);
   return (
     <section className="panel routing-panel">
       <header className="panel-head">
         <h2>
           <ArrowRight size={18} />
-          New task
+          {epic ? "Epic" : "Quick task"}
         </h2>
       </header>
       <div className="routing-content">
@@ -64,6 +105,33 @@ export function RoutingPanel({
           onSubmit={async (e) => {
             e.preventDefault();
             if (busy || !prompt.trim()) return;
+            const typed = epic ? [] : typedMentions(prompt, specialists);
+            const recipients = new Set(typed.map((match) => match.member.id));
+            if (tag) recipients.add(tag.id);
+            if (recipients.size > 1)
+              return onError("Choose one specialist per quick task.");
+            const specialistId = [...recipients][0];
+            if (
+              specialistId &&
+              !specialists.some((member) => member.id === specialistId)
+            )
+              return onError(
+                "The tagged specialist is unavailable. Remove the tag or change execution mode.",
+              );
+            const instructions = typed
+              .reduceRight(
+                (text, match) =>
+                  text.slice(0, match.start) +
+                  text.slice(match.start + match.length),
+                prompt,
+              )
+              .trim();
+            if (!instructions)
+              return onError("Describe the task for the specialist.");
+            if (!epic && !specialistId && /^@/.test(prompt.trim()))
+              return onError(
+                "Choose a matching specialist from the @ suggestions.",
+              );
             setBusy(true);
             try {
               const task = await request<Task>("/studio/requests", {
@@ -71,10 +139,16 @@ export function RoutingPanel({
                 projectId,
                 departmentId: departmentId || "studio",
                 executionMode,
-                prompt: prompt.trim(),
-                epic: true,
+                prompt: instructions,
+                specialistId,
+                ...(epic
+                  ? { epic: true }
+                  : planned
+                    ? {}
+                    : { workflow: "single" }),
               });
               setPrompt("");
+              setTag(undefined);
               requestId.current = crypto.randomUUID();
               onTask(task);
             } catch (e) {
@@ -84,36 +158,122 @@ export function RoutingPanel({
             }
           }}
         >
-          <label htmlFor="routing-task">What should the team work on?</label>
+          <label htmlFor={fieldId}>
+            {epic
+              ? "What should the team deliver?"
+              : "What should one specialist do?"}
+          </label>
           <div className="routing-input">
+            {tag && (
+              <div className="conversation-tags">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`Remove mention of ${tag.name}`}
+                  onClick={() => {
+                    setTag(undefined);
+                    composer.current?.focus();
+                  }}
+                >
+                  @{tag.name} <X size={12} />
+                </button>
+              </div>
+            )}
             <textarea
-              id="routing-task"
+              ref={composer}
+              id={fieldId}
               rows={4}
               maxLength={8000}
               disabled={busy}
-              placeholder="Describe the work. Your team will prepare a plan for approval."
+              placeholder={
+                epic
+                  ? "Describe the goal and what counts as complete."
+                  : "Describe the change. Type @ to choose a specialist."
+              }
               value={prompt}
               onChange={(e) => {
                 setPrompt(e.target.value);
+                setCaret(e.target.selectionStart);
+                setHighlight(0);
+                setDismissed(false);
                 requestId.current = crypto.randomUUID();
               }}
+              onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+              onKeyDown={(event) => {
+                if (!suggestions.length || event.nativeEvent.isComposing)
+                  return;
+                if (["Tab", "Enter"].includes(event.key) && !event.shiftKey) {
+                  event.preventDefault();
+                  choose(suggestions[activeIndex]);
+                } else if (
+                  event.key === "ArrowDown" ||
+                  event.key === "ArrowUp"
+                ) {
+                  event.preventDefault();
+                  setHighlight(
+                    (activeIndex +
+                      (event.key === "ArrowDown" ? 1 : -1) +
+                      suggestions.length) %
+                      suggestions.length,
+                  );
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setDismissed(true);
+                }
+              }}
             />
-            <button
-              className="button primary"
-              disabled={busy || !prompt.trim()}
-            >
-              {busy ? (
-                <LoaderCircle size={15} className="spin" />
-              ) : (
-                <ArrowRight size={15} />
+            {!!suggestions.length && (
+              <div
+                className="conversation-suggestions"
+                aria-label="Specialist mentions"
+              >
+                {suggestions.map((member, index) => (
+                  <button
+                    type="button"
+                    key={member.id}
+                    className={
+                      index === activeIndex
+                        ? "button conversation-suggestion-active"
+                        : "button"
+                    }
+                    onClick={() => choose(member)}
+                  >
+                    <AtSign size={14} />
+                    {member.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="routing-actions">
+              {!epic && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={planned}
+                    disabled={busy}
+                    onChange={(e) => setPlanned(e.target.checked)}
+                  />{" "}
+                  Review a plan first
+                </label>
               )}
-              Submit task
-            </button>
+              <button
+                className="button primary"
+                disabled={busy || !prompt.trim()}
+              >
+                {busy ? (
+                  <LoaderCircle size={15} className="spin" />
+                ) : (
+                  <ArrowRight size={15} />
+                )}
+                {epic ? "Start epic" : "Submit task"}
+              </button>
+            </div>
           </div>
         </form>
         <p className="routing-definition">
-          Starts an epic in Tasks. The manager plans and assigns subtasks, then
-          reviews each result. You approve execution and close the epic.
+          {epic
+            ? "The manager assigns stages and reviews each result before you close the epic."
+            : "One specialist carries out and checks your request after approval."}
         </p>
       </div>
     </section>
@@ -123,26 +283,42 @@ export function RoutingPanel({
 export function SpecialistPlan({ task }: { task: Task }) {
   if (!task.intake) return null;
   const labels = {
-    queued: "Waiting for Project Manager",
-    routing: "Project Manager is assigning a specialist…",
+    queued: task.intake.specialistId
+      ? "Waiting for tagged specialist assignment"
+      : "Waiting for Project Manager",
+    routing: task.intake.specialistId
+      ? "Checking tagged specialist permissions…"
+      : "Project Manager is assigning a specialist…",
     queued_preparation: "Assigned · waiting for local plan preparation",
     preparing: "Specialist is preparing a plan locally…",
-    awaiting_review: "Plan ready for owner review",
+    awaiting_review:
+      task.intake.workflow === "single"
+        ? "Assigned scope ready for approval"
+        : "Plan ready for owner review",
     failed: "Preparation failed; no execution started",
   };
   const plan = task.intake.plan;
   return (
     <section className="specialist-plan" aria-label="Specialist execution plan">
-      <h3>{plan ? "Specialist plan" : "Task preparation"}</h3>
-      {!plan && (
-        <p role="status">
-          {task.state === "cancelled"
-            ? "Preparation cancelled"
-            : task.approvalType === "manager"
-              ? "Waiting for approval to route through Codex"
-              : labels[task.intake.phase]}
-        </p>
-      )}
+      <h3>
+        {task.intake.workflow === "single"
+          ? "Single task"
+          : plan
+            ? "Specialist plan"
+            : "Task preparation"}
+      </h3>
+      {!plan &&
+        (["draft", "awaiting_approval"].includes(task.state) ||
+          (task.state === "failed" && task.intake.phase === "failed") ||
+          (task.state === "cancelled" && !task.startedAt)) && (
+          <p role="status">
+            {task.state === "cancelled"
+              ? "Preparation cancelled"
+              : task.approvalType === "manager"
+                ? "Waiting for approval to route through Codex"
+                : labels[task.intake.phase]}
+          </p>
+        )}
       <p className="subtle">
         Task {task.id} · {task.assignment?.instanceName || "Project Manager"}
       </p>
@@ -289,7 +465,9 @@ export function ApprovalRequest({
             : cloud
               ? "Cloud execution approval"
               : task.approvalType === "review"
-                ? "Specialist plan approval"
+                ? task.intake?.workflow === "single"
+                  ? "Task scope approval"
+                  : "Specialist plan approval"
                 : "Workspace edit approval"}
       </h3>
       <strong>{task.title}</strong>
@@ -391,7 +569,7 @@ export function CloudTaskControls({
         <p>
           {task.epic
             ? "This review sends the epic request, saved room agent profiles, and any specialist reports and feedback to Codex. Each newly assigned subtask needs its own execution approval."
-            : "Routing sends this request and saved room agent profiles to Codex. The specialist plan needs its own approval."}
+            : "Routing sends this request and saved room agent profiles to Codex. Specialist execution needs its own approval."}
         </p>
         <button
           className="button primary"
@@ -421,7 +599,10 @@ export function CloudTaskControls({
   }
   if (
     task.intake &&
-    (task.state === "draft" || (task.state === "failed" && !task.intake.plan))
+    (task.state === "draft" ||
+      (task.state === "failed" &&
+        !task.intake.plan &&
+        !(task.intake.workflow === "single" && task.startedAt)))
   )
     return null;
   if (
@@ -445,9 +626,13 @@ export function CloudTaskControls({
             })
           }
         >
-          {task.assignment?.readOnly
-            ? "Approve plan & run locally"
-            : "Approve plan, checkpoint & run locally"}
+          {task.intake?.workflow === "single"
+            ? task.assignment?.readOnly
+              ? "Approve & run locally"
+              : "Approve, checkpoint & run locally"
+            : task.assignment?.readOnly
+              ? "Approve plan & run locally"
+              : "Approve plan, checkpoint & run locally"}
         </button>
       )}
       {task.state === "awaiting_approval" && task.approvalType === "risk" && (

@@ -141,9 +141,9 @@ test("an epic board opens subtasks with comments and logs and closes only after 
   ).toBeVisible();
   await page.getByRole("button", { name: "Start an epic in Studio" }).click();
   await page
-    .getByRole("textbox", { name: "What should the team work on?" })
+    .getByRole("textbox", { name: "What should the team deliver?" })
     .fill(title);
-  await page.getByRole("button", { name: "Submit task", exact: true }).click();
+  await page.getByRole("button", { name: "Start epic", exact: true }).click();
   const board = page.getByRole("region", { name: "Epic task board" });
   await expect(board).toBeVisible();
   const verification = board.getByRole("region", { name: "QA verification" });

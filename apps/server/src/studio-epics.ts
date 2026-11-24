@@ -538,10 +538,11 @@ export class StudioEpics {
   ) {
     const epic = this.get(id);
     if (
+      this.store.isTaskHidden(epic.id) ||
       epic.departmentId !== routing.targetDepartmentId ||
       epic.projectId !== routing.targetProjectId
     )
-      fail("The epic is outside this room and workspace", 409);
+      fail("The epic is unavailable in this room and workspace", 409);
     const activeTask = epic.epic.activeTaskId
       ? this.store.task(epic.epic.activeTaskId)
       : undefined;
@@ -583,10 +584,6 @@ export class StudioEpics {
       "Project Manager is deciding the next step.",
     );
     const pm = roomManager(this.store, task.departmentId!);
-    const children = this.store
-      .tasks()
-      .filter((child) => child.epicId === task.id)
-      .reverse();
     const org = organization(this.store);
     const definitions = await registryDefinitions(
       this.store,
@@ -615,6 +612,13 @@ export class StudioEpics {
         "Add an eligible specialist to this studio and resume the epic",
         409,
       );
+    const children = this.store
+      .roomTasks({
+        departmentId: task.departmentId!,
+        projectId: task.projectId,
+      })
+      .filter((child) => child.epicId === task.id)
+      .reverse();
     const recent = children.slice(-12);
     const completedStages = new Set(
       children
@@ -694,6 +698,15 @@ ${followUp ? "Use the current eligible specialist roster below." : "Saved room p
     });
     if (signal.aborted || this.stopped || !this.store.db.isOpen) return;
     this.checkWorkspace(task.departmentId!, task.projectId);
+    if (children.some(({ id }) => this.store.isTaskHidden(id))) {
+      this.update(
+        task,
+        { phase: "queued" },
+        "epic.review_queued",
+        "Refreshing the Project Manager review after a subtask was deleted.",
+      );
+      return;
+    }
     const decision = managerDecision.parse(answer.decision);
     if (containsSecrets(JSON.stringify(decision)))
       fail("Manager decision contained secret-like material");

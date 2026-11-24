@@ -39,6 +39,8 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
   await writeFile(config.bridgeTokenFile, "fixture-token");
   const nativeFetch = globalThis.fetch;
   const managerContexts: string[] = [];
+  const localContexts: string[] = [];
+  let pendingLocalReply: Promise<void> | undefined;
   const managerModels: (string | undefined)[] = [];
   const executed: string[] = [];
   const hostedReview = "Hosted evidence collection";
@@ -49,7 +51,7 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
         return Response.json({ models: [{ name: "fixture" }] });
       if (url.endsWith("/api/show"))
         return Response.json({ capabilities: ["tools"] });
-      const { format } = JSON.parse(String(options?.body));
+      const { format, messages } = JSON.parse(String(options?.body));
       if (format && !format.properties?.assignment) {
         return Response.json({
           done: true,
@@ -62,6 +64,8 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
           },
         });
       }
+      localContexts.push(messages[1].content);
+      await pendingLocalReply;
       return Response.json({
         done: true,
         message: {
@@ -601,6 +605,129 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
     );
     expect(store.tasks()).toHaveLength(beforeAssignment + 1);
     expect(executed).toHaveLength(3);
+
+    const oldTicket = store
+      .tasks()
+      .find((task) => task.title === cloud.content)!;
+    expect(
+      (await post(`/api/tasks/${oldTicket.id}/reject`, { reject: true }))
+        .status,
+    ).toBe(200);
+    const oldEpic = store.create(
+      {
+        projectId: "workspace",
+        departmentId: "studio",
+        title: "Retired color palette",
+        prompt: "Explore an alternate palette",
+        provider: "local",
+        epic: {
+          requestId: randomUUID(),
+          phase: "closed",
+          outline: ["Compare palettes"],
+          managerCodex: false,
+        },
+      },
+      "fixture",
+      "completed",
+    );
+    const oldChild = makeTask("Compare the retired palette");
+    store.patch(oldChild.id, {
+      epicId: oldEpic.id,
+      result: "Use purple swatches",
+    });
+    complete(oldChild);
+    const oldQuestion = {
+      projectId: "workspace",
+      id: randomUUID(),
+      content: `Please recap #${oldEpic.reference}.`,
+    };
+    expect((await post(room, oldQuestion)).status).toBe(202);
+    const oldStatus: ConversationPost = {
+      id: randomUUID(),
+      departmentId: "studio",
+      projectId: "workspace",
+      author: "Project Manager",
+      agentId: "studio_manager",
+      replyTo: roomQuestion.id,
+      content: `You already asked me to ${oldTicket.title.toLowerCase()}.`,
+      state: "posted",
+      createdAt: new Date().toISOString(),
+    };
+    store.saveConversationPost(oldStatus);
+    store.saveRecord("instance", {
+      ...projectManager,
+      managerCodex: false,
+      preferredModel: "fixture",
+    });
+
+    const localQuestion = {
+      ...roomQuestion,
+      id: randomUUID(),
+      content: "What work is in this room?",
+      executionMode: "local",
+    };
+    let finishLocalReply!: () => void;
+    pendingLocalReply = new Promise<void>((resolve) => {
+      finishLocalReply = resolve;
+    });
+    try {
+      expect((await post(room, localQuestion)).status).toBe(202);
+      await vi.waitFor(() => expect(localContexts).toHaveLength(1));
+      expect(localContexts[0]).toContain(oldTicket.title);
+      expect(localContexts[0]).toContain(oldChild.title);
+      expect(localContexts[0]).toContain(oldStatus.content);
+      const deletion = await post("/api/tasks/history/clear", {
+        taskIds: [oldTicket.id, oldEpic.id],
+      });
+      expect(await deletion.json()).toEqual({
+        cleared: expect.arrayContaining([oldTicket.id, oldEpic.id]),
+      });
+    } finally {
+      pendingLocalReply = undefined;
+      finishLocalReply();
+    }
+    await vi.waitFor(
+      async () => {
+        expect(
+          (await feed(room)).find((item) => item.replyTo === localQuestion.id),
+        ).toMatchObject({ state: "posted", model: "ollama/fixture" });
+      },
+      { timeout: 4000 },
+    );
+    expect(localContexts).toHaveLength(2);
+    const refreshed = localContexts[1];
+    for (const item of [oldTicket, oldEpic, oldChild]) {
+      expect(refreshed).not.toContain(item.title);
+      expect(refreshed).not.toContain(item.reference);
+    }
+    expect(refreshed).not.toContain(oldStatus.content);
+    expect(refreshed).toContain(epic.title);
+    expect(
+      (await feed(room)).some(
+        ({ id }) => id === cloud.id || id === oldQuestion.id,
+      ),
+    ).toBe(false);
+    expect(
+      (await post(room, { ...oldQuestion, id: randomUUID() })).status,
+    ).toBe(404);
+    expect(
+      (
+        await post(`/api/studio/epics/${oldEpic.id}/messages`, {
+          id: randomUUID(),
+          content: "What were the findings?",
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await post("/api/tasks/history/restore", {
+          taskIds: [oldTicket.id, oldEpic.id],
+        })
+      ).status,
+    ).toBe(200);
+    expect((await feed(room)).map(({ id }) => id)).toEqual(
+      expect.arrayContaining([cloud.id, oldQuestion.id]),
+    );
   } finally {
     finishHostedRun?.();
     close();

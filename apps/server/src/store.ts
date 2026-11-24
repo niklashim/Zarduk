@@ -25,6 +25,11 @@ const reviewableEdit = `json_extract(data, '$.state') = 'completed'
   AND json_extract(data, '$.assignment.instanceName') IS NOT NULL
   AND coalesce(json_extract(data, '$.assignment.baseRole'), '') NOT IN ('dev_manager', 'dev_qa')`;
 
+const hiddenTask = `EXISTS (
+  SELECT 1 FROM cleared_task_history
+  WHERE task_id IN (tasks.id, json_extract(tasks.data, '$.epicId'))
+)`;
+
 export class Store {
   db: DatabaseSync;
   onEvent?: (event: StudioEvent) => void;
@@ -112,11 +117,15 @@ export class Store {
       }[]
     ).map((r) => JSON.parse(r.data));
   }
-  roomTasks(scope: { projectId: string; departmentId: string }): Task[] {
+  roomTasks(
+    scope: { projectId: string; departmentId: string },
+    visibility: "visible" | "hidden" = "visible",
+  ): Task[] {
     const rows = this.db
       .prepare(
         `SELECT data FROM tasks WHERE json_extract(data, '$.projectId') = ?
        AND coalesce(nullif(json_extract(data, '$.departmentId'), ''), 'game') = ?
+       AND ${visibility === "visible" ? "NOT " : ""}${hiddenTask}
        ORDER BY rowid DESC`,
       )
       .all(scope.projectId, scope.departmentId);
@@ -156,6 +165,7 @@ export class Store {
       .prepare(
         `SELECT id, json_extract(data, '$.assignment.instanceName') AS name FROM tasks INDEXED BY tasks_reviewable_edits
        WHERE ${reviewableEdit} AND json_extract(data, '$.finishedAt') >= ?
+       AND NOT ${hiddenTask}
        AND NOT EXISTS (SELECT 1 FROM conversation_posts WHERE id = 'qa:' || tasks.id)
        ORDER BY tasks.rowid`,
       )
@@ -178,6 +188,11 @@ export class Store {
         task_id: string;
       }[]
     ).map((r) => r.task_id);
+  }
+  isTaskHidden(id: string): boolean {
+    return !!this.db
+      .prepare(`SELECT 1 FROM tasks WHERE id=? AND ${hiddenTask}`)
+      .get(id);
   }
   hideFromHistory(ids: string[]) {
     const insert = this.db.prepare(

@@ -418,6 +418,42 @@ export class Store {
       .run(JSON.stringify(task), id);
     return task;
   }
+  queueLocalFallback(id: string) {
+    return this.transaction(() => {
+      const task = this.task(id);
+      if (
+        task.provider !== "cloud" ||
+        task.localFallbackRunId ||
+        !["running", "connecting"].includes(task.state)
+      )
+        throw Error("Cloud run is no longer eligible for fallback");
+      const model = task.assignment?.localModel || config.opencodeModel;
+      const queued: Task = {
+        ...task,
+        state: "queued",
+        provider: "local",
+        executionMode: "local",
+        model,
+        executionTool: "opencode",
+        localFallbackRunId: randomUUID(),
+        sessionId: null,
+        pid: null,
+        exitCode: null,
+        result: undefined,
+        queueReason: null,
+        updatedAt: new Date().toISOString(),
+      };
+      this.db
+        .prepare("UPDATE tasks SET data=? WHERE id=?")
+        .run(JSON.stringify(queued), id);
+      this.event(
+        id,
+        "provider.fallback",
+        "Cloud usage limit reached. Queued for Local with " + model + ".",
+      );
+      return queued;
+    });
+  }
   reopenEpic(id: string) {
     return this.transaction(() => {
       const task = this.task(id);

@@ -5,11 +5,13 @@ import type { Project } from "../../../packages/shared/src/types.js";
 import { studioRequest } from "./director.js";
 
 export function StudioCreator({
+  preferredProvider,
   projects,
   projectId,
   onCreated,
   onClose,
 }: {
+  preferredProvider: "local" | "cloud";
   projects: Project[];
   projectId: string;
   onCreated: (room: Department) => Promise<void>;
@@ -72,6 +74,7 @@ export function StudioCreator({
                   requestId: requestId.current,
                   name,
                   projectId: workspace,
+                  preferredProvider,
                   team,
                   executionAccess: projectTools ? "project" : "restricted",
                   approveWorkspaceEdits: projectTools,

@@ -17,6 +17,7 @@ import { config } from "./config.js";
 import {
   selectSubscriptionModel,
   sessionFailure,
+  subscriptionLimit,
   documentationUrls,
   executionRules,
   specialistSessionPrompt,
@@ -496,16 +497,38 @@ app.post("/manager", async (q, r) => {
         c.models,
         input.approvedManagerModel,
       );
-      const response = await oc(
-        "/api/experimental/generate/text",
-        { model: { providerID: model.providerID, id: model.id }, prompt },
-        signal,
-      );
-      r.json({
-        text: response.data.text,
-        model: input.approvedManagerModel,
-        inference: "cloud",
-      });
+      try {
+        const response = await oc(
+          "/api/experimental/generate/text",
+          { model: { providerID: model.providerID, id: model.id }, prompt },
+          signal,
+        );
+        r.json({
+          text: response.data.text,
+          model: input.approvedManagerModel,
+          inference: "cloud",
+        });
+      } catch (error) {
+        if (signal.aborted || !subscriptionLimit(error)) throw error;
+        const localModel = input.localModel || config.ollamaModel;
+        const local = await ollamaManager({
+          url: config.ollamaUrl,
+          model: localModel,
+          prompt,
+          messages,
+          longResponse: input.longResponse,
+          format: input.format,
+          signal,
+          context: config.routerContext,
+        });
+        r.json({
+          ...local,
+          model: "ollama/" + localModel,
+          inference: "local",
+          fallback:
+            "Cloud usage limit reached. Used Local (" + localModel + ").",
+        });
+      }
       return;
     }
     const result = await generateManager({
@@ -711,9 +734,16 @@ app.post("/runs", async (q, r) => {
       r.end();
       return;
     }
-    await oc(`/api/session/${session.id}/prompt`, {
-      text: specialistSessionPrompt(project.path, input, publicUrls),
-    });
+    let promptLimited = false;
+    try {
+      await oc(`/api/session/${session.id}/prompt`, {
+        text: specialistSessionPrompt(project.path, input, publicUrls),
+      });
+    } catch (error) {
+      if (model.providerID !== "openai" || !subscriptionLimit(error))
+        throw error;
+      promptLimited = true;
+    }
     run.state = "running";
     save();
     emit({
@@ -730,6 +760,8 @@ app.post("/runs", async (q, r) => {
     const deadline = Date.now() + config.taskTimeout,
       seen = new Map<string, string>();
     let info: any;
+    let usedTools = false;
+    let limited = promptLimited;
     let permissionFailure = "";
     let providerFailure: string | undefined;
     while (true) {
@@ -737,7 +769,12 @@ app.post("/runs", async (q, r) => {
       const messages = (
         await oc(`/api/session/${session.id}/message?limit=30&order=asc`)
       ).data;
+      // A truncated transcript cannot prove that the run used no tools.
+      if (messages.length >= 30) usedTools = true;
       providerFailure = sessionFailure(messages, info) || providerFailure;
+      limited ||=
+        subscriptionLimit(info.error) ||
+        messages.some((m: any) => subscriptionLimit(m.error));
       for (const m of messages.filter((m: any) => m.type === "assistant"))
         for (const [i, part] of (m.content || []).entries()) {
           if (
@@ -745,6 +782,7 @@ app.post("/runs", async (q, r) => {
             part.state?.error?.type === "permission.rejected"
           )
             permissionFailure = part.state.error.message;
+          if (part.type === "tool") usedTools = true;
           const key = `${m.id}/${i}`,
             value =
               part.type === "text"
@@ -766,12 +804,26 @@ app.post("/runs", async (q, r) => {
             });
           }
         }
-      if (!busy(info) && info.outcome) break;
+      if (!busy(info) && (info.outcome || promptLimited)) break;
       if (Date.now() > deadline) throw Error("OpenCode task timeout");
       if (run.cancelled) await oc(`/api/session/${session.id}/interrupt`, {});
       await new Promise((resolve) => setTimeout(resolve, 750));
     }
     if (permissionFailure && !run.cancelled) throw Error(permissionFailure);
+    if (
+      info.outcome !== "succeeded" &&
+      !run.cancelled &&
+      model.providerID === "openai" &&
+      (limited || subscriptionLimit({ message: providerFailure }))
+    ) {
+      // The session is confirmed idle. Only a run that issued no tool calls can be restarted.
+      run.state = "failed";
+      save();
+      emit({ type: "cloud_limit", retryLocal: !usedTools });
+      emit({ type: "exit", code: 1, source: "opencode-session" });
+      r.end();
+      return;
+    }
     if (info.outcome !== "succeeded" && !run.cancelled)
       throw Error(
         providerFailure ||

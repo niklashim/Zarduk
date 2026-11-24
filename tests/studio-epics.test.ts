@@ -1,3 +1,4 @@
+import { configureTestTeam } from "./fixtures/configured-team.js";
 import { expect, it, vi } from "vitest";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -148,6 +149,7 @@ async function fixture(
     return nativeFetch(url, options);
   });
   const manager = new TaskManager(store);
+  configureTestTeam(store);
   const { app, close } = createApp(store, manager);
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.on("listening", resolve));
@@ -457,7 +459,7 @@ it("requires a fresh Codex approval for specialist reports and rejects stale app
       { ...first, outline: [outline[0]] },
       "Specialist findings for the next review.",
     );
-    const epic = await submit();
+    const epic = await submit("auto");
     expect(epic).toMatchObject({
       state: "awaiting_approval",
       epic: { reviewTurn: 1 },

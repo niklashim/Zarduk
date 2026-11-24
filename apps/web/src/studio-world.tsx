@@ -522,6 +522,7 @@ function Desk({ id }: { id: DevId }) {
   );
 }
 function Scene({
+  executionMode,
   boardTasks,
   activities,
   agents,
@@ -535,7 +536,6 @@ function Scene({
   onStation,
   onBoard,
   managerActivity,
-  now,
 }: {
   boardTasks: Task[];
   activities: Map<string, ReturnType<typeof agentActivity>>;
@@ -550,7 +550,7 @@ function Scene({
   onStation: (id: string) => void;
   onBoard: () => void;
   managerActivity?: string | null;
-  now: number;
+  executionMode: "local" | "codex";
 }) {
   const infrastructure = roomName === "DevOps & Infrastructure";
   const homes = officeHomes(agents);
@@ -575,8 +575,7 @@ function Scene({
       !!managerActivity?.startsWith("local epic review") ||
       !!managerActivity?.startsWith("local manager chat") ||
       !managerGateway ||
-      gateway?.managerModel === "local" ||
-      !!(gateway?.managerLocalFallback && gateway.managerCooldown.until > now));
+      executionMode === "local");
   const coding =
     (managerGateway && !managerLocal && !!managerActivity) ||
     globalTasks.some(
@@ -1201,29 +1200,14 @@ function Scene({
               : "checking…"}
         </text>
         <text x="1075" y="591" fill="#c8b9dc" fontSize="9">
-          {gatewayError
-            ? "Connection error"
-            : gateway?.managerModel === "local"
-              ? "Manager · local Ollama"
-              : gateway
-                ? "Free manager · " +
-                  (gateway.managerCooldown.until > now
-                    ? gateway.managerLocalFallback
-                      ? "Ollama fallback"
-                      : "rate limited"
-                    : gateway.freeModels.some(
-                          (m) => m.id === gateway.managerModel,
-                        )
-                      ? "configured"
-                      : "unavailable")
-                : "Free manager · checking…"}
+          {executionMode === "local"
+            ? "Manager · local Ollama"
+            : "Manager · Cloud"}
         </text>
         <text x="1075" y="608" fill="#9e8eaf" fontSize="8">
-          {gatewayError
-            ? "Unavailable"
-            : gateway?.managerModel === "local"
-              ? health?.ollama.model
-              : gateway?.managerModel || "Checking…"}
+          {executionMode === "local"
+            ? health?.ollama.model
+            : gateway?.subscriptionModel || "Connect subscription"}
         </text>
       </g>
       <path
@@ -1271,6 +1255,7 @@ function Scene({
 }
 
 export function StudioWorld({
+  executionMode,
   snapshot,
   health,
   agents,
@@ -1284,6 +1269,7 @@ export function StudioWorld({
   onChanged,
   onError,
 }: {
+  executionMode: "local" | "codex";
   snapshot: Snapshot;
   health?: Health;
   agents: AgentDefinition[];
@@ -1540,7 +1526,7 @@ export function StudioWorld({
           health={health}
           gateway={gateway}
           gatewayError={gatewayError}
-          now={now}
+          executionMode={executionMode}
           managerActivity={managerActivity}
           onDev={(id) => inspect("dev", id)}
           onRemove={(id) => void action(`/org/instances/${id}/remove`)}
@@ -1645,11 +1631,11 @@ export function StudioWorld({
                   (a) => a.id === selectedDev.id,
                 ) && (
                   <AgentModelSelect
+                    executionMode={executionMode}
                     key={selectedDev.id}
                     instance={snapshot.organization.instances.find(
                       (a) => a.id === selectedDev.id,
                     )!}
-                    manager={selectedDev.baseRole === "dev_manager"}
                     health={health}
                     gateway={gateway}
                     onChanged={onChanged}
@@ -1723,6 +1709,7 @@ export function StudioWorld({
             )}
             {selection.kind === "station" && (
               <StationDetails
+                executionMode={executionMode}
                 id={selection.id}
                 health={health}
                 gateway={gateway}
@@ -2061,6 +2048,7 @@ function TaskEvents({
 }
 
 function StationDetails({
+  executionMode,
   id,
   health,
   gateway,
@@ -2070,6 +2058,7 @@ function StationDetails({
   onModelChanged,
   onError,
 }: {
+  executionMode: "local" | "codex";
   id: string;
   health?: Health;
   gateway?: OpenCodeStatus;
@@ -2093,13 +2082,6 @@ function StationDetails({
           : t.provider === "local"),
   );
   if (id === "opencode") {
-    const manager = gateway?.freeModels.find(
-      (m) => m.id === gateway.managerModel,
-    );
-    const limited =
-      !!gateway &&
-      gateway.managerModel !== "local" &&
-      gateway.managerCooldown.until > Date.now();
     return (
       <section aria-label="OpenCode connection">
         <h3>OpenCode</h3>
@@ -2134,25 +2116,9 @@ function StationDetails({
           <dd>
             {gateway?.enabled ? "Enabled · approval required" : "Disabled"}
           </dd>
-          <dt>Manager model</dt>
+          <dt>Selected provider</dt>
           <dd>
-            {gateway?.managerModel === "local"
-              ? `Ollama · ${health?.ollama.model || "model unavailable"}`
-              : manager?.name || gateway?.managerModel || "Checking…"}
-          </dd>
-          <dt>Manager status</dt>
-          <dd>
-            {gatewayError
-              ? "Unavailable"
-              : !gateway
-                ? "Checking…"
-                : limited
-                  ? `Rate limited until ${new Date(gateway.managerCooldown.until).toLocaleString()}${gateway.managerLocalFallback ? " · Ollama fallback enabled" : ""}`
-                  : gateway.managerModel === "local"
-                    ? "Local Ollama"
-                    : manager
-                      ? "Free hosted model configured"
-                      : "Selected free model unavailable"}
+            {executionMode === "local" ? "Local · Ollama" : "Cloud · Codex"}
           </dd>
           <dt>Active tasks</dt>
           <dd>{active.length}</dd>
@@ -2161,13 +2127,6 @@ function StationDetails({
           Ollama runs local inference. OpenCode executes tasks using the
           selected local or hosted model. Cloud tasks require explicit approval.
         </p>
-        {limited && (
-          <p className="capability-note">
-            {gateway?.managerLocalFallback
-              ? `Manager fallback: local Ollama ${gateway.managerLocalModel || health?.ollama.model || "configured model"}. Task execution and approvals are unchanged.`
-              : "Local fallback is disabled."}
-          </p>
-        )}
         {gatewayError && (
           <p role="alert" className="error-text">
             {gatewayError}

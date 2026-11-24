@@ -73,10 +73,12 @@ export interface Epic {
   reviewTurn?: number;
   approvedManagerModel?: string;
   managerModel?: string;
+  localAfterQuota?: boolean;
   summary?: string;
   feedback?: string;
 }
 export interface Task extends TaskInput {
+  localFallbackRunId?: string;
   reference?: string;
   epic?: Epic;
   epicId?: string;

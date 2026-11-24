@@ -36,6 +36,7 @@ export async function managerResponse(
   },
   signal?: AbortSignal,
   approvedManagerModel?: string,
+  local = false,
 ) {
   const result = await gateway<{
     text: string;
@@ -52,6 +53,7 @@ export async function managerResponse(
         : "Answer the supplied conversation.",
       messages: payload.messages || [],
       localModel: payload.model,
+      ...(local ? { model: "local" } : {}),
       format: payload.format,
       longResponse: (payload.options?.num_predict || 512) > 512,
       ...(approvedManagerModel ? { approvedManagerModel } : {}),
@@ -88,11 +90,13 @@ export function managerFetch(
   url: string,
   options: RequestInit,
   approvedManagerModel?: string,
+  local = false,
 ) {
   if (config.executionBackend !== "opencode-v2") return fetch(url, options);
   return managerResponse(
     JSON.parse(String(options.body)),
     options.signal || undefined,
     approvedManagerModel,
+    local,
   );
 }

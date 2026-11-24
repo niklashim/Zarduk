@@ -27,6 +27,7 @@ import { TemplateDrawer } from "./template-drawer.js";
 import { AgencyBulkImport } from "./agency-import.js";
 import { currentLibraryTemplates } from "../../../packages/shared/src/agency.js";
 type Props = {
+  preferredProvider: "local" | "cloud";
   snapshot: Snapshot;
   departmentId: string;
   health?: Health;
@@ -35,6 +36,8 @@ type Props = {
   onTask: (id: string) => void;
   onClose?: () => void;
   initialInstanceId?: string;
+  guided?: boolean;
+  onGuidedAdd?: (roomId: string) => void;
   initialTab?: "team" | "templates";
 };
 export function GlobalStudioOverview({
@@ -81,6 +84,7 @@ export function GlobalStudioOverview({
   );
 }
 export function OrganizationWorkbench({
+  preferredProvider,
   snapshot,
   departmentId,
   health,
@@ -88,6 +92,8 @@ export function OrganizationWorkbench({
   onError,
   onTask,
   onClose,
+  guided,
+  onGuidedAdd,
   initialInstanceId,
   initialTab = "team",
 }: Props) {
@@ -138,7 +144,9 @@ export function OrganizationWorkbench({
     [consent, setConsent] = useState(false),
     [busy, setBusy] = useState(false),
     [issues, setIssues] = useState<string[]>([]);
-  const [templateId, setTemplateId] = useState(org.templates[0]?.id || ""),
+  const [templateId, setTemplateId] = useState(
+      () => currentLibraryTemplates(org.templates, org.instances)[0]?.id || "",
+    ),
     [newName, setNewName] = useState(""),
     [roomName, setRoomName] = useState(""),
     [roomProject, setRoomProject] = useState(
@@ -354,7 +362,12 @@ export function OrganizationWorkbench({
                   void act(async () => {
                     const r = await studioRequest<{ instance: AgentInstance }>(
                       "/org/instances",
-                      { departmentId, templateId, name: newName },
+                      {
+                        departmentId,
+                        templateId,
+                        name: newName,
+                        preferredProvider,
+                      },
                     );
                     setSelected(r.instance.id);
                     setNewName("");
@@ -469,22 +482,6 @@ export function OrganizationWorkbench({
                         {health?.ollama.models.map((m) => (
                           <option key={m}>{m}</option>
                         ))}
-                      </select>
-                    </label>
-                    <label>
-                      Preferred provider
-                      <select
-                        value={editing.preferredProvider}
-                        onChange={(e) =>
-                          setEditing({
-                            ...editing,
-                            preferredProvider: e.target.value as
-                              "local" | "cloud",
-                          })
-                        }
-                      >
-                        <option value="local">LOCAL · shared Ollama</option>
-                        <option value="cloud">CLOUD · approval required</option>
                       </select>
                     </label>
                     <label>
@@ -837,6 +834,9 @@ export function OrganizationWorkbench({
       {tab === "templates" && (
         <div className="org-template-library">
           <TemplateDrawer
+            preferredProvider={preferredProvider}
+            guided={guided}
+            onGuidedAdd={onGuidedAdd}
             org={org}
             templates={templateCatalog}
             departmentId={departmentId}

@@ -266,7 +266,12 @@ export class StudioIntake {
       ? undefined
       : roomManager(this.store, room.id);
     const managerApproval =
-      pm?.managerCodex && !saved?.routing && !saved?.recoveredProposalId;
+      ((config.executionBackend === "opencode-v2" &&
+        input.executionMode === "codex") ||
+        (input.executionMode === "auto" && pm?.managerCodex)) &&
+      !input.specialistId &&
+      !saved?.routing &&
+      !saved?.recoveredProposalId;
     this.store.db.exec("BEGIN IMMEDIATE");
     try {
       const task = this.saveDraft(
@@ -350,7 +355,7 @@ export class StudioIntake {
       ...routing,
       targetProjectId: epic.projectId,
       targetDepartmentId: epic.departmentId!,
-      executionMode: epic.executionMode,
+      executionMode: routing.executionMode || epic.executionMode,
     });
     return this.store.patch(task.id, { epicId: epic.id, epicStage: stage });
   }

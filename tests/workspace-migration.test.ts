@@ -1,3 +1,5 @@
+import { installAgencyLibrary } from "../apps/server/src/bundled-agency.js";
+import { configureTestTeam } from "./fixtures/configured-team.js";
 import { beforeEach, afterEach, it, expect } from "vitest";
 import { mkdtemp, writeFile, rm, symlink } from "node:fs/promises";
 import path from "node:path";
@@ -148,6 +150,7 @@ it("does not follow workspace guidance symlinks or accept engine tools through t
   );
 });
 it("retired validation endpoints and archived workspace approvals cannot start execution", async () => {
+  configureTestTeam(store);
   const app = createApp(store, new TaskManager(store));
   close = app.close;
   server = app.app.listen(0, "127.0.0.1");
@@ -205,4 +208,35 @@ it("maps Docker workspaces to host paths in Codex handoffs without requiring a g
   expect(await handoffPath("workspace", "/workspaces/main")).toBe(
     "/Users/owner/Zarduk/workspace",
   );
+});
+
+it("installs the attributed catalog offline, retires untouched starters and keeps placements across restarts", () => {
+  migrateGeneralWorkspace(store);
+  installAgencyLibrary(store);
+  const org = organization(store);
+  expect(org.departments.filter((d) => !d.disabled).map((d) => d.id)).toEqual([
+    "studio",
+  ]);
+  const members = org.instances.filter((a) => !a.removedAt && a.enabled);
+  expect(members.map((a) => a.name)).toEqual(["Project Manager"]);
+  const pm = agentInstance(store, members[0].id);
+  expect(pm.template).toMatchObject({
+    baseRole: "dev_manager",
+    source: { path: "project-management/project-manager-senior.md" },
+  });
+  const visible = currentLibraryTemplates(org.templates, org.instances);
+  expect(visible.length).toBeGreaterThan(250);
+  expect(
+    visible.every((t) => t.instructions.trim() && t.source?.license === "MIT"),
+  ).toBe(true);
+  const devops = visible.find((t) => t.name === "DevOps Automator")!;
+  store.saveRecord("instance", {
+    ...pm.instance,
+    id: "placed_devops",
+    name: devops.name,
+    templateId: devops.id,
+  });
+  installAgencyLibrary(store);
+  expect(agentInstance(store, "placed_devops").template.id).toBe(devops.id);
+  expect(organization(store).templates).toHaveLength(org.templates.length);
 });

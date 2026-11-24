@@ -3112,3 +3112,16 @@ select[aria-label="Project tool access"] {
   width: 100%;
   min-height: 5rem;
 }
+
+.startup-guide {
+  margin-bottom: 1rem;
+}
+.startup-guide > div {
+  padding: 0 1rem 1rem;
+}
+.startup-guide p {
+  max-width: 76ch;
+}
+.startup-guide .button {
+  margin: 0.25rem 0.5rem 0.25rem 0;
+}

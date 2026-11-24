@@ -129,6 +129,7 @@ export const presetSchema = z
   .strict();
 export type SkillPreset = z.infer<typeof presetSchema>;
 export interface AssignmentSnapshot {
+  localModel?: string;
   instanceId: string;
   instanceName: string;
   templateId: string;

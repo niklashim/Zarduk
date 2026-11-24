@@ -11,17 +11,23 @@ import {
 import { studioRequest } from "./director.js";
 
 export function TemplateDrawer({
+  preferredProvider,
+  guided,
+  onGuidedAdd,
   org,
   templates,
   departmentId,
   onChanged,
 }: {
+  preferredProvider: "local" | "cloud";
+  guided?: boolean;
+  onGuidedAdd?: (roomId: string) => void;
   org: Organization;
   templates: AgentTemplate[];
   departmentId: string;
   onChanged: () => void;
 }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(guided ? "DevOps Automator" : "");
   const [category, setCategory] = useState("");
   const [targetRoom, setTargetRoom] = useState(departmentId);
   const [page, setPage] = useState(0);
@@ -61,6 +67,7 @@ export function TemplateDrawer({
     try {
       await studioRequest("/org/instances", {
         templateId: id,
+        preferredProvider,
         departmentId: roomId,
         name: template.name,
       });
@@ -68,6 +75,11 @@ export function TemplateDrawer({
         `Added ${template.name} to ${room.name} · read-only instance. No task started.`,
       );
       onChanged();
+      if (
+        guided &&
+        template.source?.path === "engineering/engineering-devops-automator.md"
+      )
+        onGuidedAdd?.(roomId);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -85,6 +97,12 @@ export function TemplateDrawer({
           </p>
         </div>
       </div>
+      {guided && (
+        <p role="status">
+          Choose the room under <strong>Add agents to</strong>, then click{" "}
+          <strong>Add to room</strong> on DevOps Automator.
+        </p>
+      )}
       <div className="template-library-filters">
         <label className="org-search">
           <Search size={15} />

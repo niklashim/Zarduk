@@ -161,3 +161,22 @@ export function executionRules(
     })),
   ];
 }
+
+// Classify provider errors only. Context-window errors need a shorter prompt.
+export function subscriptionLimit(error: unknown) {
+  if (typeof error !== "object" || !error) return false;
+  const { status, detail, message, type, code } = error as {
+    status?: number;
+    detail?: { status?: number; reason?: string; code?: string };
+    message?: string;
+    type?: string;
+    code?: string;
+  };
+  return (
+    status === 429 ||
+    detail?.status === 429 ||
+    /insufficient_quota|usage_limit_reached|rate_limit|quota_exceeded|usage limit|rate limit|quota (?:exceeded|exhausted)|out of (?:tokens|credits)/i.test(
+      [message, type, code, detail?.reason, detail?.code].join(" "),
+    )
+  );
+}

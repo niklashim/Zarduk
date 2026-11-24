@@ -3,6 +3,7 @@ import {
   selectSubscriptionModel,
   subscriptionModels,
   sessionFailure,
+  subscriptionLimit,
   documentationUrls,
   executionRules,
   specialistSessionPrompt,
@@ -161,4 +162,12 @@ it("project mode enables terminal, public internet and AGENTS.md while restricte
     effect: "deny",
   });
   expect(() => executionRules(true, "project", denied, [])).toThrow(/writable/);
+});
+
+it("falls back only for provider quota and rate limits", () => {
+  expect(subscriptionLimit({ status: 429 })).toBe(true);
+  expect(subscriptionLimit({ code: "insufficient_quota" })).toBe(true);
+  expect(subscriptionLimit(Error("You've hit your usage limit."))).toBe(true);
+  expect(subscriptionLimit({ status: 401 })).toBe(false);
+  expect(subscriptionLimit(Error("context length exceeded"))).toBe(false);
 });

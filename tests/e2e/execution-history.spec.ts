@@ -50,7 +50,7 @@ test("header mode persists and is captured by each durable submission without st
   await epicDraft.fill("Keep this epic draft while submitting a quick task");
   const selector = page.getByRole("radiogroup", { name: "Execution mode" });
   for (const [label, mode] of [
-    ["Ollama", "local"],
+    ["Local", "local"],
     ["Cloud", "codex"],
   ]) {
     await selector.getByRole("radio", { name: label, exact: true }).click();
@@ -80,7 +80,7 @@ test("header mode persists and is captured by each durable submission without st
   await selector.getByRole("radio", { name: "Cloud", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(
-    selector.getByRole("radio", { name: "Auto", exact: true }),
+    selector.getByRole("radio", { name: "Local", exact: true }),
   ).toBeChecked();
   expect((await (await request.get("/api/state")).json()).tasks).toEqual(
     before.tasks,

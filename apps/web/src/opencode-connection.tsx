@@ -120,7 +120,12 @@ export function OpenCodeConnection({ codex = false }: { codex?: boolean }) {
         )}
       </dl>
       {!codex && (
-        <>
+        <details className="compact-details">
+          <summary>Legacy routing settings</summary>
+          <p>
+            These settings apply to older requests saved with Auto routing. New
+            requests use the Local or Cloud selection in the header.
+          </p>
           <label>
             Project Manager
             <select
@@ -180,7 +185,7 @@ export function OpenCodeConnection({ codex = false }: { codex?: boolean }) {
                 : " Local fallback is disabled."}
             </p>
           )}
-        </>
+        </details>
       )}
       {codex && !status?.connected && !attempt && (
         <button

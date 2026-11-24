@@ -1,3 +1,4 @@
+import { configureTestTeam } from "./fixtures/configured-team.js";
 import { afterEach, expect, it } from "vitest";
 import express from "express";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -13,7 +14,7 @@ const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
 });
-async function setup() {
+async function setup(limit?: "before-tools" | "after-tools") {
   const old = { ...config };
   cleanup.push(async () => Object.assign(config, old));
   const dir = await realpath(
@@ -34,6 +35,7 @@ async function setup() {
   }
   const worker = express();
   worker.use(express.json());
+  worker.get("/health", (_req, res) => res.json({ ready: true }));
   worker.use((req, _res, next) => {
     expect(req.headers.authorization).toBe("Bearer private-fixture-token");
     next();
@@ -73,9 +75,24 @@ async function setup() {
   worker.post("/runs", (req, res) => {
     starts++;
     workerPrompt = req.body.prompt;
-    expect(req.body.provider).toBe("cloud");
-    expect(req.body.model).toBe("openai/gpt-6.2-sol");
-    expect(req.body.approveCloudExecution).toBe(true);
+    if (limit && starts === 1) {
+      expect(req.body.provider).toBe("cloud");
+      res.type("application/x-ndjson").send(
+        [
+          { type: "started", sessionID: "ses_cloud" },
+          { type: "cloud_limit", retryLocal: limit === "before-tools" },
+          { type: "exit", code: 1 },
+        ]
+          .map((row) => JSON.stringify(row))
+          .join("\n") + "\n",
+      );
+      return;
+    }
+    expect(req.body.provider).toBe(limit ? "local" : "cloud");
+    expect(req.body.model).toBe(
+      limit ? config.opencodeModel : "openai/gpt-6.2-sol",
+    );
+    expect(req.body.approveCloudExecution).toBe(!limit);
     expect(req.body.assignment.readOnly).toBe(true);
     res.type("application/x-ndjson").send(
       [
@@ -103,10 +120,21 @@ async function setup() {
     );
   });
   config.workerUrl = await listen(worker);
+  if (limit) {
+    const ollama = express();
+    ollama.get(["/api/tags", "/api/ps"], (_req, res) =>
+      res.json({ models: [{ name: config.opencodeModel }] }),
+    );
+    ollama.post("/api/show", (_req, res) =>
+      res.json({ capabilities: ["tools"] }),
+    );
+    config.ollamaUrl = await listen(ollama);
+  }
   const store = new Store(":memory:");
   cleanup.push(async () => store.close());
   const manager = new TaskManager(store);
   cleanup.push(() => manager.shutdown());
+  configureTestTeam(store);
   const url = await listen(createApp(store, manager).app);
   const post = (endpoint: string, body: unknown) =>
     fetch(url + "/api" + endpoint, {
@@ -383,3 +411,53 @@ it("manager routing and specialist execution require separate approvals and pres
   expect(f.workerPrompt).toContain(longPlan.steps[1]);
   expect(f.workerPrompt).not.toContain("execute only after owner approval");
 });
+
+it.each(["before-tools", "after-tools"] as const)(
+  "handles a cloud usage limit %s under the original approval",
+  async (limit) => {
+    const f = await setup(limit);
+    f.connect();
+    await f.post("/codex/config", { enabled: true });
+    const created = await f.post("/org/tasks", {
+      projectId: "workspace",
+      departmentId: "studio",
+      agentInstanceId: "studio_reviewer",
+      title: "Review",
+      prompt: "Review the project",
+      provider: "cloud",
+    });
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    expect(
+      (
+        await f.post("/tasks/" + id + "/approve-execution", {
+          approveCloudExecution: true,
+        })
+      ).status,
+    ).toBe(200);
+    const deadline = Date.now() + 6000;
+    while (
+      !["completed", "failed"].includes(f.store.task(id).state) &&
+      Date.now() < deadline
+    )
+      await new Promise((r) => setTimeout(r, 20));
+    const task = f.store.task(id);
+    if (limit === "before-tools") {
+      expect(task).toMatchObject({
+        state: "completed",
+        provider: "local",
+        model: config.opencodeModel,
+        sessionId: "ses_fixture",
+      });
+      expect(task.localFallbackRunId).toBeTruthy();
+      expect(f.starts).toBe(2);
+    } else {
+      expect(task).toMatchObject({
+        state: "failed",
+        provider: "cloud",
+        error: expect.stringContaining("partial run"),
+      });
+      expect(f.starts).toBe(1);
+    }
+  },
+);

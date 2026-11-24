@@ -1,3 +1,4 @@
+import { configureTestTeam } from "./fixtures/configured-team.js";
 import { afterEach, expect, it } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -199,6 +200,7 @@ it("cloud API enforces connector enablement, immutable approval, single executio
   cleanups.push(async () => store.close());
   const manager = new TaskManager(store);
   cleanups.push(() => manager.shutdown());
+  configureTestTeam(store);
   const { app } = createApp(store, manager);
   const url = await listen(app);
   const post = async (p: string, body: unknown) =>

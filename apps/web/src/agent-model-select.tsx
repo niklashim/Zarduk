@@ -6,39 +6,26 @@ import { studioRequest } from "./director.js";
 
 export function AgentModelSelect({
   instance,
-  manager,
+  executionMode,
   health,
   gateway,
   onChanged,
   onError,
 }: {
   instance: AgentInstance;
-  manager: boolean;
+  executionMode: "local" | "codex";
   health?: Health;
   gateway?: OpenCodeStatus;
   onChanged: () => void;
   onError: (message: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const current = (
-    manager ? instance.managerCodex : instance.preferredProvider === "cloud"
-  )
-    ? "cloud"
-    : instance.preferredModel
-      ? `local:${instance.preferredModel}`
-      : "default";
-  const connectorDefault =
-    gateway?.managerModel === "local"
-      ? "Local Ollama"
-      : gateway?.freeModels.find((model) => model.id === gateway.managerModel)
-          ?.name || gateway?.managerModel;
+  const current = instance.preferredModel || "";
   return (
     <label className="world-model-select">
-      <span>
-        {manager ? "Project Manager routing model" : "Model for new tasks"}
-      </span>
+      <span>Local model</span>
       <select
-        aria-label="Agent model"
+        aria-label="Agent local model"
         value={current}
         disabled={busy}
         onChange={async (e) => {
@@ -54,14 +41,7 @@ export function AgentModelSelect({
             await studioRequest(`/org/instances/${instance.id}/configure`, {
               instance: {
                 ...latest,
-                preferredModel: value.startsWith("local:")
-                  ? value.slice(6)
-                  : null,
-                ...(manager
-                  ? { managerCodex: value === "cloud" }
-                  : {
-                      preferredProvider: value === "cloud" ? "cloud" : "local",
-                    }),
+                preferredModel: value || null,
               },
               approveWorkspaceEdits: false,
             });
@@ -73,28 +53,17 @@ export function AgentModelSelect({
           }
         }}
       >
-        <option value="default">
-          {manager
-            ? `Default from Connectors${connectorDefault ? ` · ${connectorDefault}` : ""}`
-            : `Studio default Ollama · ${health?.ollama.model || "local model"}`}
-        </option>
-        <option
-          value="cloud"
-          disabled={!gateway?.connected || !gateway.subscriptionModel}
-        >
-          {manager ? "Codex routing & chat" : "Cloud"} ·{" "}
-          {gateway?.subscriptionModel || "Codex unavailable"}
+        <option value="">
+          Studio default · {health?.ollama.model || "Ollama"}
         </option>
         {health?.ollama.models.map((model) => (
-          <option key={model} value={`local:${model}`}>
-            {manager ? "Ollama / fallback" : "Ollama"} · {model}
-          </option>
+          <option key={model}>{model}</option>
         ))}
       </select>
       <small>
-        {manager
-          ? "Chat uses the selected model. Selecting Codex uses your connected subscription for chat replies. Studio routing and epic reviews still ask for approval."
-          : "Future tasks only. Header mode, routing policy and cloud approval still apply."}
+        {executionMode === "local"
+          ? "Local is selected in the header."
+          : `Cloud is selected in the header · ${gateway?.subscriptionModel || "Connect your subscription in Connectors"}. This local model is used on a cloud usage limit.`}
       </small>
     </label>
   );

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-test("World model dropdown persists local and Codex choices without changing access or executing tasks", async ({
+test("World model dropdown persists an agent local model without changing access or executing tasks", async ({
   page,
   request,
 }) => {
@@ -10,11 +10,13 @@ test("World model dropdown persists local and Codex choices without changing acc
     !health.ollama.models.length,
     "Ollama must be running to verify real model preference changes",
   );
-  const source = org.instances.find((a: any) => a.id === "infra_network");
+  const source = org.templates.find(
+    (a: any) => a.name === "DevOps Automator" && !a.retired,
+  );
   const response = await request.post("/api/org/instances", {
     data: {
-      templateId: source.templateId,
-      departmentId: "infra",
+      templateId: source.id,
+      departmentId: "studio",
       name: `Model picker check ${Date.now()}`,
     },
   });
@@ -24,7 +26,7 @@ test("World model dropdown persists local and Codex choices without changing acc
     await page.goto("/");
     await page
       .getByRole("combobox", { name: "Selected department", exact: true })
-      .selectOption("infra");
+      .selectOption("studio");
     await page
       .getByRole("navigation")
       .getByRole("button", { name: "Studio World", exact: true })
@@ -33,10 +35,10 @@ test("World model dropdown persists local and Codex choices without changing acc
       .getByRole("button", { name: `Inspect ${instance.id}`, exact: true })
       .click();
     const picker = page.getByRole("combobox", {
-      name: "Agent model",
+      name: "Agent local model",
       exact: true,
     });
-    await picker.selectOption(`local:${health.ollama.model}`);
+    await picker.selectOption(health.ollama.model);
     const current = async () =>
       (await (await request.get("/api/org")).json()).instances.find(
         (a: any) => a.id === instance.id,
@@ -47,26 +49,12 @@ test("World model dropdown persists local and Codex choices without changing acc
     expect((await current()).preferredProvider).toBe("local");
     expect((await current()).permissions).toEqual(instance.permissions);
     expect((await current()).executionTool).toBe(instance.executionTool);
-    const gateway = await (await request.get("/api/opencode")).json();
-    if (gateway.connected) {
-      await expect(picker.locator('option[value="cloud"]')).toBeEnabled();
-      await picker.selectOption("cloud");
-      await expect
-        .poll(async () => (await current()).preferredProvider)
-        .toBe("cloud");
-      await page.reload();
-      await page
-        .getByRole("navigation")
-        .getByRole("button", { name: "Studio World", exact: true })
-        .click();
-      await page
-        .getByRole("button", { name: `Inspect ${instance.id}`, exact: true })
-        .click();
-      await expect(picker).toHaveValue("cloud");
-      await expect(picker.locator('option[value="cloud"]')).toContainText(
-        gateway.subscriptionModel,
-      );
-    }
+    await page.getByRole("radio", { name: "Cloud", exact: true }).click();
+    await expect(
+      page.getByText(/Cloud is selected in the header/),
+    ).toBeVisible();
+    await page.getByRole("radio", { name: "Local", exact: true }).click();
+    await expect(picker).toHaveValue(health.ollama.model);
     expect((await (await request.get("/api/state")).json()).tasks).toEqual(
       before.tasks,
     );
@@ -91,17 +79,16 @@ test("manager inspector explains its local fallback preference and Connectors sh
     .getByRole("button", { name: "Inspect studio_manager", exact: true })
     .click();
   await expect(
-    page.getByText("Project Manager routing model", { exact: true }),
+    page.getByRole("combobox", { name: "Agent local model" }),
   ).toBeVisible();
   await expect(
-    page
-      .getByRole("combobox", { name: "Agent model" })
-      .locator('option[value="cloud"]'),
-  ).toContainText("Codex routing");
+    page.getByText("Local is selected in the header."),
+  ).toBeVisible();
   await page
     .getByRole("navigation")
     .getByRole("button", { name: "Connectors", exact: true })
     .click();
+  await page.getByText("Legacy routing settings", { exact: true }).click();
   const toggle = page.getByRole("checkbox", {
     name: "Use Ollama when the free manager is rate limited",
     exact: true,

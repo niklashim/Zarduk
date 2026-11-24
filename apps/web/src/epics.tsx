@@ -120,6 +120,7 @@ export function TaskComments({ task }: { task: Task }) {
 }
 
 export function EpicDetails({
+  executionMode,
   task,
   tasks,
   events,
@@ -130,6 +131,7 @@ export function EpicDetails({
   refresh,
   onError,
 }: {
+  executionMode: "local" | "codex";
   task: Task;
   tasks: Task[];
   events: StudioEvent[];
@@ -269,6 +271,7 @@ export function EpicDetails({
         )}
       </section>
       <EpicConversation
+        executionMode={executionMode}
         epic={task}
         readOnly={conversationReadOnly || epic.phase === "cancelled"}
         openTask={openTask}

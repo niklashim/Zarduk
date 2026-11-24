@@ -119,9 +119,7 @@ Select **Review a plan first** to review proposed steps and validation before ex
 
 ## Run and review an epic
 
-1. Choose **Auto**, **Ollama**, or **Cloud** in the header. Auto follows the
-   routing policy and agent preferences. Ollama keeps specialist inference
-   local. Cloud requests a run through the connected Codex subscription.
+1. Choose **Local** for Ollama or **Cloud** for the connected Codex subscription in the header. A fresh workspace starts with a Project Manager. Follow the quick guide to add a DevOps specialist from the bundled agent library.
 2. In Studio’s **Epic** panel, enter the goal and click **Start epic**. The Project Manager
    outlines the stages and assigns the first specialist. The specialist
    prepares a plan locally.
@@ -179,10 +177,7 @@ validation capabilities come from the configured runtime and providers.
 
 ## Configure model providers
 
-The header’s execution mode controls specialist tasks. The **Project Manager**
-setting in **Connectors** selects Ollama or an available free hosted manager.
-Enable **Use Ollama when the free manager is rate limited** to allow local
-fallback during a provider cooldown.
+The header selects the provider for new room messages and tasks. Local is the initial choice. Cloud uses the subscription and falls back to the selected local model on a provider usage limit. If an execution has already used tools, review its partial result before retrying locally.
 
 To connect Codex, open **Connectors → Codex**, sign in to your ChatGPT subscription
 through OpenCode, and select **Enable approved Codex tasks**. OpenCode keeps
@@ -191,18 +186,7 @@ uses its own sign-in.
 
 For an optional Claude task brief, set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` in `.env` and run `docker compose up -d studio`. Open **Connectors → Claude** to check model access. Generating a brief sends the text you enter to Anthropic. Open the result in the task editor to choose a specialist and review it before submission.
 
-In **Studio World**, inspect a manager and open **Agent model**:
-
-- **Default from Connectors** follows the selected Connector model for chat.
-- An **Ollama** selection gives that manager a local chat model and sets the
-  local model preference for planning.
-- **Codex routing & chat** uses the connected subscription for chat replies.
-  Epic planning and reviews configured for Codex request **Approve Codex
-  routing**. Specialist execution has its own approval.
-
-With the Connector default, initial epic planning uses the configured manager
-and follow-up epic reviews use local Ollama. Local specialist planning also
-uses Ollama, including before a hosted specialist run.
+In **Studio World**, inspect an agent and choose its **Local model** to override the studio’s Ollama model. Specialist plan preparation uses Ollama. The header controls routing, manager chat and specialist execution. Cloud manager routing and specialist execution have separate approvals.
 
 ## Configuration and storage
 

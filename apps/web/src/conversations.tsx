@@ -39,6 +39,7 @@ function epicMatchRank(epic: EpicReference, query: string) {
 }
 
 function Thread({
+  executionMode,
   endpoint,
   room,
   epics,
@@ -46,6 +47,7 @@ function Thread({
   readOnly,
 }: {
   endpoint: string;
+  executionMode?: ExecutionMode;
   room?: {
     name: string;
     projectId: string;
@@ -180,7 +182,7 @@ function Thread({
       executionMode: room.executionMode,
       mentions: [...mentions],
     };
-    const fingerprint = JSON.stringify({ content, roomMessage });
+    const fingerprint = JSON.stringify({ content, roomMessage, executionMode });
     if (request.current?.draft !== fingerprint)
       request.current = { draft: fingerprint, id: crypto.randomUUID() };
     setSending(true);
@@ -189,6 +191,7 @@ function Thread({
       const post = await studioRequest<ConversationPost>(endpoint, {
         id: request.current.id,
         content,
+        executionMode,
         ...roomMessage,
       });
       request.current = undefined;
@@ -554,15 +557,18 @@ export function RoomChat({
 
 export function EpicConversation({
   epic,
+  executionMode,
   readOnly,
   openTask,
 }: {
+  executionMode: ExecutionMode;
   epic: { id: string; title: string; reference?: string };
   readOnly: boolean;
   openTask: (id: string) => void;
 }) {
   return (
     <Thread
+      executionMode={executionMode}
       key={epic.id}
       endpoint={`/studio/epics/${encodeURIComponent(epic.id)}/messages`}
       epics={epic.reference ? [{ ...epic, reference: epic.reference }] : []}

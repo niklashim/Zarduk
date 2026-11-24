@@ -9,7 +9,7 @@ import type {
 
 // Additive, one-time product migration. Frozen task assignments and old template
 // bodies are retained. Old project IDs are not redirected into a new workspace.
-export function migrateGeneralWorkspace(store: Store) {
+export function migrateGeneralWorkspace(store: Store, managerOnly = false) {
   if (config.legacyGodot) return;
   if (store.setting("workspace:general:v1", false)) {
     if (!store.setting("workspace:eventStart", 0)) {
@@ -137,6 +137,7 @@ export function migrateGeneralWorkspace(store: Store) {
       },
     ];
     for (const r of roles) {
+      if (managerOnly && r.id !== "studio_manager") continue;
       const template: AgentTemplate = {
         id: `template_${r.id}`,
         name: r.name,

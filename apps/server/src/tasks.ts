@@ -1,3 +1,4 @@
+import { subscriptionLimit } from "./opencode-session.js";
 import { readFile } from "node:fs/promises";
 import { Store } from "./store.js";
 import { config } from "./config.js";
@@ -196,10 +197,13 @@ export class TaskManager {
   }
 
   private async confirmWorkerStop(id: string) {
-    const response = await this.worker(`/runs/${id}`, {
-      method: "DELETE",
-      signal: AbortSignal.timeout(40000),
-    });
+    const response = await this.worker(
+      `/runs/${this.store.task(id).localFallbackRunId || id}`,
+      {
+        method: "DELETE",
+        signal: AbortSignal.timeout(40000),
+      },
+    );
     if ((await response.json()).stopped !== true)
       throw Error("Worker did not confirm the stop");
   }
@@ -294,7 +298,10 @@ export class TaskManager {
           this.analysisControllers
             .get(id)!
             .abort(new Error("Analysis cancelled"));
-        else await this.worker(`/runs/${id}`, { method: "DELETE" });
+        else
+          await this.worker(`/runs/${task.localFallbackRunId || id}`, {
+            method: "DELETE",
+          });
       } catch (e) {
         this.cancellation.delete(id);
         throw e;
@@ -306,6 +313,7 @@ export class TaskManager {
   }
   private async executeCloud(task: Task) {
     let opened = false;
+    let usedTools = false;
     try {
       this.store.patch(task.id, {
         changeError:
@@ -358,6 +366,11 @@ export class TaskManager {
               pending = pending.slice(index + 1);
               try {
                 const event = JSON.parse(line);
+                if (
+                  event.item?.type &&
+                  !["agent_message", "reasoning"].includes(event.item.type)
+                )
+                  usedTools = true;
                 if (event.type === "thread.started" && event.thread_id)
                   this.store.patch(task.id, {
                     sessionId: String(event.thread_id),
@@ -391,7 +404,15 @@ export class TaskManager {
                     });
                 }
                 if (event.type === "turn.failed" || event.type === "error")
-                  throw Error("Codex reported a failed turn");
+                  throw Error(
+                    redactSecrets(
+                      String(
+                        event.error?.message ||
+                          event.message ||
+                          "Codex reported a failed turn",
+                      ),
+                    ),
+                  );
               } catch (e) {
                 if (!(e instanceof SyntaxError)) throw e;
               }
@@ -433,6 +454,16 @@ export class TaskManager {
           await bridge(`/codex/runs/${task.id}/cancel`, {});
           stopped = true;
         } catch {}
+      if (
+        stopped &&
+        !usedTools &&
+        !this.cancellation.has(task.id) &&
+        !this.shuttingDown &&
+        subscriptionLimit(e)
+      ) {
+        this.store.queueLocalFallback(task.id);
+        return;
+      }
       const error = `${(e as Error).message}${stopped ? "" : " — Codex stop unconfirmed; queue halted."}`;
       if (!stopped) this.shuttingDown = true;
       this.store.patch(task.id, { error });
@@ -509,7 +540,7 @@ export class TaskManager {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          id: task.id,
+          id: task.localFallbackRunId || task.id,
           projectId: task.projectId,
           ...(config.executionBackend === "opencode-v2"
             ? {
@@ -530,7 +561,10 @@ export class TaskManager {
       });
       runOpened = true;
       if (this.shuttingDown || this.cancellation.has(task.id))
-        await this.worker(`/runs/${task.id}`, { method: "DELETE" });
+        await this.worker(`/runs/${task.localFallbackRunId || task.id}`, {
+          method: "DELETE",
+        });
+      let retryLocal = false;
       let gotExit = false;
       let code: number | null = null;
       let failure: string | null = null;
@@ -595,6 +629,22 @@ export class TaskManager {
       };
       if (!response.body) throw new Error("Worker did not return a stream");
       for await (const event of ndjson(response.body)) {
+        if (
+          event.type === "cloud_limit" &&
+          task.provider === "cloud" &&
+          config.executionBackend === "opencode-v2"
+        ) {
+          retryLocal = event.retryLocal === true;
+          if (!retryLocal)
+            this.store.event(
+              task.id,
+              "provider.fallback",
+              "Cloud usage limit reached after tool use. Review this run before continuing locally.",
+            );
+          if (!retryLocal)
+            failure =
+              "Cloud usage limit reached after tool use. Review the partial run before continuing in Local.";
+        }
         if (event.type === "started") {
           if (this.store.task(task.id).state === "connecting")
             this.store.transition(
@@ -668,7 +718,9 @@ export class TaskManager {
           "cancelled",
           "OpenCode stopped. Any partial edits are preserved.",
         );
-      else if (code === 0 && !failure && sawFinish) {
+      else if (retryLocal && code === 1 && !failure) {
+        this.store.queueLocalFallback(task.id);
+      } else if (code === 0 && !failure && sawFinish) {
         if (task.validateAfter) await this.validateTask(task);
         this.store.transition(
           task.id,

@@ -70,6 +70,7 @@ type ManagerInput = {
   messages: { role: "system" | "user"; content: string }[];
   model: string;
   followUp: boolean;
+  local: boolean;
   approvedModel?: string;
   label: string;
   signal: AbortSignal;
@@ -79,6 +80,7 @@ async function planEpic(input: ManagerInput): Promise<ManagerReply> {
   const release = inference.acquire(input.label);
   try {
     if (
+      input.local ||
       (input.followUp && !input.approvedModel) ||
       config.executionBackend !== "opencode-v2"
     ) {
@@ -195,7 +197,10 @@ export class StudioEpics {
             requestId: input.requestId,
             phase: "queued",
             outline: [],
-            managerCodex: !!pm?.managerCodex,
+            managerCodex:
+              (config.executionBackend === "opencode-v2" &&
+                input.executionMode === "codex") ||
+              (input.executionMode === "auto" && !!pm?.managerCodex),
           },
         },
         "Project Manager",
@@ -650,6 +655,7 @@ export class StudioEpics {
     const answer = await this.plan({
       model: pm?.preferredModel || config.ollamaModel,
       approvedModel: task.epic.approvedManagerModel,
+      local: !!task.epic.localAfterQuota || task.executionMode === "local",
       signal,
       followUp,
       label: `${managerActivity} · ${task.departmentId}/${pm?.id || "system_manager"}`,
@@ -707,6 +713,18 @@ ${followUp ? "Use the current eligible specialist roster below." : "Saved room p
       );
       return;
     }
+    if (task.epic.approvedManagerModel && answer.model.startsWith("ollama/")) {
+      task = this.update(
+        task,
+        {
+          managerCodex: false,
+          localAfterQuota: true,
+          approvedManagerModel: undefined,
+        },
+        "provider.fallback",
+        "Cloud usage limit reached. Continuing the epic with Local.",
+      );
+    }
     const decision = managerDecision.parse(answer.decision);
     if (containsSecrets(JSON.stringify(decision)))
       fail("Manager decision contained secret-like material");
@@ -760,7 +778,7 @@ ${followUp ? "Use the current eligible specialist roster below." : "Saved room p
     const instance = eligible.get(step.agentId)!;
     const route = enforceRoute(step.provider, step.prompt);
     const provider =
-      task.executionMode === "local"
+      task.epic.localAfterQuota || task.executionMode === "local"
         ? "local"
         : task.executionMode === "codex" ||
             instance.preferredProvider === "cloud"
@@ -783,7 +801,7 @@ ${followUp ? "Use the current eligible specialist roster below." : "Saved room p
       model: answer.model,
       elapsedMs: 0,
       createdAt: new Date().toISOString(),
-      executionMode: task.executionMode,
+      executionMode: task.epic.localAfterQuota ? "local" : task.executionMode,
     };
     this.store.transaction(() => {
       const child = this.intake.queueEpicTask(

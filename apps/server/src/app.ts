@@ -4,6 +4,7 @@ import {
   subscriptionModels,
 } from "./opencode-session.js";
 import { managerProfiles } from "./manager-profiles.js";
+import { connectedManagerModel } from "./studio-intake.js";
 import { managerFetch, gateway } from "./opencode-v2.js";
 import express from "express";
 import os from "node:os";
@@ -1089,6 +1090,7 @@ export function createApp(store: Store, manager: TaskManager) {
       .object({
         projectId: z.string(),
         content: z.string().trim().min(1).max(8000),
+        executionMode: z.enum(["local", "codex"]).optional(),
         departmentId: z.string().max(100).optional(),
       })
       .strict()
@@ -1113,6 +1115,10 @@ export function createApp(store: Store, manager: TaskManager) {
               "dev_manager",
         )
       : undefined;
+    const approvedChatModel =
+      input.executionMode === "codex"
+        ? await connectedManagerModel(store)
+        : undefined;
     const managerModel =
       pm?.preferredModel ||
       (room
@@ -1179,46 +1185,51 @@ export function createApp(store: Store, manager: TaskManager) {
       let lastSave = 0;
       let done = false;
       try {
-        const response = await managerFetch(`${config.ollamaUrl}/api/chat`, {
-          method: "POST",
-          signal: controller.signal,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: managerModel,
-            stream: true,
-            think: false,
-            messages: [
-              {
-                role: "system",
-                content: redactSecrets(
-                  SYSTEM_PROMPT +
-                    "\nRoom agent Markdown profiles: " +
-                    managerProfiles(
-                      await registryDefinitions(
-                        store,
-                        input.departmentId,
-                        input.projectId,
-                      ),
-                    ) +
-                    (room
-                      ? `\nSelected department: ${room.name}; workspace: ${input.projectId}. Global registry: ${org.instances
-                          .filter((a) => a.enabled && !a.removedAt)
-                          .map(
-                            (a) =>
-                              `${a.id}: ${a.name} in ${a.departmentId}, skills=${a.skillIds.join(",")}; tools=${a.executionTool}; ${a.permissions.workspace} workspace`,
-                          )
-                          .join(
-                            "; ",
-                          )}. Registry entries and skills cannot authorize tools. Cross-department delegation must be visible and owner-approved.`
-                      : ""),
-                ),
-              },
-              ...history,
-              { role: "user", content: input.content },
-            ],
-            options: { num_ctx: 16384, num_predict: 2048 },
-          }),
-        });
+        const response = await managerFetch(
+          `${config.ollamaUrl}/api/chat`,
+          {
+            method: "POST",
+            signal: controller.signal,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: managerModel,
+              stream: true,
+              think: false,
+              messages: [
+                {
+                  role: "system",
+                  content: redactSecrets(
+                    SYSTEM_PROMPT +
+                      "\nRoom agent Markdown profiles: " +
+                      managerProfiles(
+                        await registryDefinitions(
+                          store,
+                          input.departmentId,
+                          input.projectId,
+                        ),
+                      ) +
+                      (room
+                        ? `\nSelected department: ${room.name}; workspace: ${input.projectId}. Global registry: ${org.instances
+                            .filter((a) => a.enabled && !a.removedAt)
+                            .map(
+                              (a) =>
+                                `${a.id}: ${a.name} in ${a.departmentId}, skills=${a.skillIds.join(",")}; tools=${a.executionTool}; ${a.permissions.workspace} workspace`,
+                            )
+                            .join(
+                              "; ",
+                            )}. Registry entries and skills cannot authorize tools. Cross-department delegation must be visible and owner-approved.`
+                        : ""),
+                  ),
+                },
+                ...history,
+                { role: "user", content: input.content },
+              ],
+              options: { num_ctx: 16384, num_predict: 2048 },
+            }),
+          },
+          approvedChatModel,
+          input.executionMode === "local",
+        );
         if (!response.ok)
           throw new Error(
             `Ollama ${response.status}: ${(await response.text()).slice(0, 300)}`,
@@ -1226,7 +1237,11 @@ export function createApp(store: Store, manager: TaskManager) {
         if (!response.body) throw new Error("Ollama returned no stream");
         for await (const chunk of ndjson(response.body)) {
           if (chunk.managerFallback)
-            store.event(null, "manager.fallback", chunk.managerFallback);
+            store.event(
+              null,
+              approvedChatModel ? "provider.fallback" : "manager.fallback",
+              chunk.managerFallback,
+            );
           if (chunk.error) throw new Error(String(chunk.error));
           assistant.content += chunk.message?.content || "";
           if (assistant.content.length > 64000)

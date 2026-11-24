@@ -172,8 +172,8 @@ export function ConnectionGuides({
               start Studio and its OpenCode worker.
             </li>
             <li>
-              Choose the manager model below in the Docker setup. Select Codex
-              to connect a ChatGPT subscription for approved tasks.
+              Select Local in the header to use Ollama. For Cloud, select the
+              Codex connector and connect your ChatGPT subscription.
             </li>
           </ol>
           <p className="subtle">
@@ -191,8 +191,8 @@ export function ConnectionGuides({
             <ol>
               <li>Start sign-in below and complete it in your browser.</li>
               <li>
-                Enable approved Codex tasks. Select Codex when creating a task,
-                then review the execution request in Tasks.
+                Select Enable approved Codex tasks, then choose Cloud in the
+                header. Review pending routing and execution requests in Tasks.
               </li>
             </ol>
           ) : (

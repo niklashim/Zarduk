@@ -1,3 +1,4 @@
+import { installAgencyLibrary } from "./bundled-agency.js";
 import type { Express } from "express";
 import { StudioIntake, studioRequestInput } from "./studio-intake.js";
 import { StudioEpics } from "./studio-epics.js";
@@ -135,8 +136,11 @@ export function organizationApi(
   store: Store,
   manager: TaskManager,
 ) {
-  seedOrganization(store);
-  migrateGeneralWorkspace(store);
+  const fresh =
+    !config.legacyGodot && !store.setting("organization:seeded", false);
+  seedOrganization(store, !fresh);
+  migrateGeneralWorkspace(store, fresh);
+  installAgencyLibrary(store);
   recoverAgencyImports(store);
   app.post("/api/projects/browse", async (req, res) => {
     if (config.executionBackend !== "opencode-v2")
@@ -268,7 +272,6 @@ export function organizationApi(
         const projectTools = next.executionAccess === "project";
         store.saveRecord("instance", {
           ...a,
-          preferredProvider: projectTools ? "cloud" : a.preferredProvider,
           executionTool: projectTools ? "opencode" : a.executionTool,
           permissions: {
             ...a.permissions,
@@ -293,6 +296,7 @@ export function organizationApi(
     const input = z
       .object({
         templateId: z.string(),
+        preferredProvider: z.enum(["local", "cloud"]).default("local"),
         departmentId: z.string(),
         name: z.string().min(1).max(100),
       })
@@ -315,7 +319,7 @@ export function organizationApi(
       removedAt: null,
       skillIds: expandSkills(store, template.skillIds),
       preferredModel: null,
-      preferredProvider: room.executionAccess === "project" ? "cloud" : "local",
+      preferredProvider: input.preferredProvider,
       executionTool: room.executionAccess === "project" ? "opencode" : "ollama",
       permissions: {
         projectIds: [room.projectId],
@@ -546,6 +550,7 @@ export function organizationApi(
       `${approvedManagerModel ? "codex routing" : "task routing"} · ${room.id}/${pm?.id || "system_manager"}`,
       signal,
       approvedManagerModel,
+      input.executionMode === "local",
     );
     const target = agentInstance(store, decision.agentId),
       projectId =
@@ -598,7 +603,21 @@ export function organizationApi(
       result.reason = `Owner selected ${input.executionMode === "codex" ? "Codex hosted inference" : "Ollama local inference"}; assigned ${target.instance.name}. ${decision.reason}`;
       result.policyOverride = false;
     }
-    const reviewed = { ...result, executionMode: input.executionMode };
+    const fallback =
+      !!approvedManagerModel && decision.model.startsWith("ollama/");
+    if (fallback) {
+      result.provider = "local";
+      result.reason =
+        "Cloud usage limit reached. Local manager assigned " +
+        target.instance.name +
+        ". " +
+        decision.reason;
+      store.event(null, "provider.fallback", result.reason);
+    }
+    const reviewed = {
+      ...result,
+      executionMode: fallback ? ("local" as const) : input.executionMode,
+    };
     store.saveProposal(reviewed);
     store.event(
       null,

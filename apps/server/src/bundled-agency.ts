@@ -1,0 +1,120 @@
+import catalog from "../catalog/agency.json" with { type: "json" };
+import type { AgentTemplate } from "../../../packages/shared/src/organization.js";
+import { terminal } from "../../../packages/shared/src/types.js";
+import { config } from "./config.js";
+import { organization } from "./organization.js";
+import type { Store } from "./store.js";
+
+const managerPath = "project-management/project-manager-senior.md";
+const starterIds = new Set([
+  "studio_engineer",
+  "studio_reviewer",
+  "infra_manager",
+  "infra_devops",
+  "infra_network",
+  "infra_security",
+  "infra_sre",
+  "infra_platform",
+  "infra_architect",
+]);
+
+export function installAgencyLibrary(store: Store) {
+  const needsRoster =
+    !config.legacyGodot && !store.setting("workspace:agency-roster:v1", false);
+  if (!needsRoster && store.setting("agency:bundled", "") === catalog.revision)
+    return;
+  store.transaction(() => {
+    const org = organization(store);
+    const existing = new Map(org.templates.map((t) => [t.id, t]));
+    let manager: AgentTemplate | undefined;
+    for (const profile of catalog.profiles) {
+      const { path, sha256, ...body } = profile;
+      const coordinator = path === managerPath;
+      const template: AgentTemplate = {
+        ...body,
+        baseRole: coordinator ? "dev_manager" : "dev_gameplay",
+        role: coordinator
+          ? "studio_manager"
+          : "profile_" + profile.id.slice(7, 27),
+        version: catalog.revision + ":" + sha256.slice(0, 12),
+        discipline: path.split("/")[0],
+        skillIds: [],
+        readOnly: true,
+        createdAt: catalog.createdAt,
+        source: {
+          path,
+          sha256,
+          repository: "https://github.com/msitarzewski/agency-agents",
+          license: "MIT",
+          licenseText: catalog.licenseText,
+          revision: catalog.revision,
+        },
+      };
+      const previous = existing.get(template.id);
+      if (!previous) store.saveRecord("template", template);
+      if (coordinator) {
+        // Earlier imports treated every profile as a specialist. Keep those bindings immutable.
+        manager =
+          previous && previous.baseRole !== "dev_manager"
+            ? { ...template, id: "coordinator_" + template.id, retired: true }
+            : previous || template;
+      }
+    }
+    if (!manager) throw Error("Bundled project manager is missing");
+    if (needsRoster) {
+      store.saveRecord("template", manager);
+      const now = new Date().toISOString();
+      const active = store.tasks().filter((t) => !terminal.has(t.state));
+      const infra = org.departments.find((d) => d.id === "infra");
+      const modifiedInfra =
+        infra &&
+        (infra.name !== "DevOps & Infrastructure" ||
+          infra.executionAccess ||
+          org.instances.some(
+            (a) =>
+              a.departmentId === "infra" &&
+              !a.removedAt &&
+              (!starterIds.has(a.id) ||
+                a.templateId !== "template_" + a.id ||
+                a.createdAt !== a.updatedAt),
+          ) ||
+          active.some((t) => t.departmentId === "infra"));
+      for (const a of org.instances) {
+        if (
+          a.removedAt ||
+          a.createdAt !== a.updatedAt ||
+          a.templateId !== "template_" + a.id ||
+          active.some((t) => (t.agentInstanceId || t.agentId) === a.id)
+        )
+          continue;
+        if (a.id === "studio_manager")
+          store.saveRecord("instance", {
+            ...a,
+            templateId: manager.id,
+            updatedAt: now,
+          });
+        else if (
+          starterIds.has(a.id) &&
+          !(a.departmentId === "infra" && modifiedInfra)
+        )
+          store.saveRecord("instance", {
+            ...a,
+            enabled: false,
+            removedAt: now,
+            updatedAt: now,
+          });
+      }
+      if (infra && !modifiedInfra)
+        store.saveRecord("department", { ...infra, disabled: true });
+      store.saveSetting("workspace:agency-roster:v1", true);
+      for (const t of org.templates)
+        if (
+          !t.source &&
+          (starterIds.has(t.role) || t.id === "template_studio_manager") &&
+          t.id === "template_" + t.role
+        )
+          store.saveRecord("template", { ...t, retired: true });
+    }
+    store.saveSetting("agency:bundled", catalog.revision);
+  });
+}

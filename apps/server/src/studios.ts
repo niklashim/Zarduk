@@ -16,6 +16,7 @@ const inputSchema = z
     requestId: z.string().uuid(),
     name: z.string().trim().min(1).max(80),
     projectId: z.string().min(1).max(80),
+    preferredProvider: z.enum(["local", "cloud"]).optional(),
     team: z.enum(["empty", "godot"]).default("empty"),
     executionAccess: z.enum(["restricted", "project"]).default("restricted"),
     approveWorkspaceEdits: z.boolean().default(false),
@@ -120,7 +121,7 @@ export function createStudio(
         removedAt: null,
         skillIds: source.skillIds,
         preferredModel: null,
-        preferredProvider: role === "dev_manager" ? "local" : "cloud",
+        preferredProvider: input.preferredProvider || "local",
         executionTool: "opencode",
         permissions: {
           projectIds: [room.projectId],

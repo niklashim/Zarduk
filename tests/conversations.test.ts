@@ -1,3 +1,4 @@
+import { configureTestTeam } from "./fixtures/configured-team.js";
 import { randomUUID } from "node:crypto";
 import {
   mkdir,
@@ -179,6 +180,7 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
   });
 
   const manager = new TaskManager(store);
+  configureTestTeam(store);
   const { app, close } = createApp(store, manager);
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.on("listening", resolve));
@@ -204,7 +206,7 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
         title,
         prompt: title,
         provider: "local",
-        executionMode: "local",
+        executionMode: "auto",
       },
       "fixture",
       "draft",

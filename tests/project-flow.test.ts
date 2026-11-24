@@ -1,3 +1,4 @@
+import { configureTestTeam } from "./fixtures/configured-team.js";
 import { afterEach, expect, it } from "vitest";
 import {
   mkdtemp,
@@ -169,6 +170,7 @@ it("room-scoped delegation reads agent.md and selected workspace; project select
   clean.push(async () => store.close());
   const manager = new TaskManager(store);
   clean.push(() => manager.shutdown());
+  configureTestTeam(store);
   const app = createApp(store, manager);
   const base = await listen(app.app);
   clean.push(async () => app.close());

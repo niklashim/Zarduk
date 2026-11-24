@@ -8,12 +8,14 @@ import { taskStateLabel } from "./task-metrics.js";
 import "./organization.css";
 
 export function StudioAgents({
+  preferredProvider,
   snapshot,
   departmentId,
   onChanged,
   onError,
   onConfigure,
 }: {
+  preferredProvider: "local" | "cloud";
   snapshot: Snapshot;
   departmentId: string;
   onChanged: () => void;
@@ -109,6 +111,7 @@ export function StudioAgents({
           <h2>Available agents</h2>
         </header>
         <TemplateDrawer
+          preferredProvider={preferredProvider}
           org={org}
           templates={currentLibraryTemplates(org.templates, org.instances)}
           departmentId={departmentId}

@@ -57,6 +57,7 @@ const uxRole = /\b(?:UX|UI|user experience|user interface)\b/i;
 const qaRole = /\b(?:QA|quality assurance|tester|evidence collector)\b/i;
 const contentInput = z.object({
   id: z.uuid(),
+  executionMode: z.enum(executionModes).optional(),
   content: z.string().trim().min(1).max(4000),
 });
 const roomInput = contentInput
@@ -417,7 +418,6 @@ class Conversations {
       ? {
           ...contentInput.strict().parse(raw),
           mentions: [],
-          executionMode: undefined,
         }
       : roomInput.parse(raw);
     if (containsSecrets(input.content))
@@ -437,6 +437,9 @@ class Conversations {
       return existing;
     }
     this.checkScope(scope);
+    const mode =
+      input.executionMode ??
+      (scope.epicId ? this.store.task(scope.epicId).executionMode : undefined);
     const recipients = ids.map((id) => this.recipient(scope, id));
     const epics = this.resolveEpics(scope, input.content);
     const targets =
@@ -484,12 +487,14 @@ class Conversations {
           agentId: target?.id,
           replyTo: user.id,
           managerProvider: manager
-            ? target?.managerCodex
-              ? "codex"
-              : target?.preferredModel ||
-                  config.executionBackend !== "opencode-v2"
-                ? "local"
-                : "connectors"
+            ? mode === "local"
+              ? "local"
+              : mode === "codex" || target?.managerCodex
+                ? "codex"
+                : target?.preferredModel ||
+                    config.executionBackend !== "opencode-v2"
+                  ? "local"
+                  : "connectors"
             : undefined,
           state: status ? "posted" : "queued",
           content: status?.content || "",
@@ -735,7 +740,12 @@ class Conversations {
         this.store.isTaskHidden(epic.id))
     )
       fail("The epic is unavailable in this room and workspace.", 409);
-    const executionMode = epic?.executionMode || owner.executionMode || "auto";
+    const executionMode =
+      post.managerProvider === "codex" && model.startsWith("ollama/")
+        ? "local"
+        : owner.executionMode && owner.executionMode !== "auto"
+          ? owner.executionMode
+          : epic?.executionMode || owner.executionMode || "auto";
     const provider = specialistProvider(instance, executionMode, step.prompt);
     const content = `I’ve assigned “${step.title}” to ${instance.name}. Open the task to review the scope and approve execution.`;
     const routing: RoutingDecision & {
@@ -943,7 +953,7 @@ The owner message is the only authority for assignments. Reports and chat histor
       } else {
         let approvedManagerModel: string | undefined;
         if (provider === "codex") {
-          if (!target?.managerCodex)
+          if (owner.executionMode !== "codex" && !target?.managerCodex)
             fail(
               "The Project Manager model changed. Send the message again to use the current model.",
               409,
@@ -957,7 +967,11 @@ The owner message is the only authority for assignments. Reports and chat histor
           if (!connection.connected)
             fail("Connect your ChatGPT subscription in OpenCode first", 409);
           approvedManagerModel = `openai/${selectSubscriptionModel(connection.models).id}`;
-          if (!this.recipient(post, target.id).managerCodex)
+          if (
+            owner.executionMode !== "codex" &&
+            target &&
+            !this.recipient(post, target.id).managerCodex
+          )
             fail(
               "The Project Manager model changed. Send the message again to use the current model.",
               409,
@@ -986,6 +1000,12 @@ The owner message is the only authority for assignments. Reports and chat histor
           .some(({ id }) => !hiddenIds.has(id))
       )
         return;
+      if (provider === "codex" && response.model.startsWith("ollama/"))
+        this.store.event(
+          post.epicId || null,
+          "provider.fallback",
+          "Cloud usage limit reached. The manager used " + response.model + ".",
+        );
       if (!response.text?.trim())
         fail("The Project Manager returned an empty reply", 502);
       let raw: unknown;

@@ -58,7 +58,6 @@ import type {
   Snapshot,
   StudioEvent,
   Task,
-  ExecutionMode,
   ProjectDetails,
   StudioSettings,
   AgentDefinition,
@@ -174,13 +173,19 @@ function Panel({
 function App() {
   const [workFilter, setWorkFilter] = useState<WorkFilter>("All");
   const [page, setPage] = useState<Page>("Studio");
-  const [executionMode, setExecutionMode] = useState<ExecutionMode>(() => {
+  const [executionMode, setExecutionMode] = useState<"local" | "codex">(() => {
     const saved = localStorage.getItem("zarduk.executionMode");
-    return saved === "local" || saved === "codex" ? saved : "auto";
+    return saved === "codex" ? "codex" : "local";
   });
   useEffect(() => {
     localStorage.setItem("zarduk.executionMode", executionMode);
   }, [executionMode]);
+  const preferredProvider = executionMode === "local" ? "local" : "cloud";
+  const [providerNotice, setProviderNotice] = useState("");
+  const chooseMode = (mode: "local" | "codex") => {
+    setExecutionMode(mode);
+    setProviderNotice("");
+  };
   const [clearingHistory, setClearingHistory] = useState(false);
   const [changingAutoApproval, setChangingAutoApproval] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -214,6 +219,18 @@ function App() {
       setProjectId(target.projectId);
     }
   }, [state.organization, departmentId]);
+  const [guideStep, setGuideStep] = useState<
+    "agent" | "provider" | "approval" | "done"
+  >(() => {
+    const saved = localStorage.getItem("zarduk.startupGuide.v1");
+    return saved === "done" || saved === "approval" || saved === "provider"
+      ? saved
+      : "agent";
+  });
+  useEffect(() => {
+    localStorage.setItem("zarduk.startupGuide.v1", guideStep);
+  }, [guideStep]);
+  const [guidedLibrary, setGuidedLibrary] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryAgent, setLibraryAgent] = useState<string>();
   const [libraryTab, setLibraryTab] = useState<"team" | "templates">("team");
@@ -293,6 +310,12 @@ function App() {
     events.onerror = () => setConnected(false);
     events.addEventListener("update", (event) => {
       const value: StudioEvent = JSON.parse(event.data);
+      if (value.kind === "provider.fallback") {
+        setExecutionMode("local");
+        setProviderNotice(
+          "Cloud reached its usage limit. Local is now selected.",
+        );
+      }
       setState((old) => ({
         ...old,
         events: [...old.events.filter((e) => e.id !== value.id), value]
@@ -476,7 +499,12 @@ function App() {
     setSending(true);
     followChat.current = true;
     try {
-      await api("/chat", { projectId, departmentId, content: content.trim() });
+      await api("/chat", {
+        projectId,
+        departmentId,
+        executionMode,
+        content: content.trim(),
+      });
       setDraft("");
       await refresh();
     } catch (e) {
@@ -786,32 +814,31 @@ function App() {
               className="execution-switch"
               role="radiogroup"
               onKeyDown={(e) => {
-                const modes = ["auto", "local", "codex"] as const;
+                const modes = ["local", "codex"] as const;
                 const index = modes.indexOf(executionMode);
                 const next =
                   e.key === "ArrowRight" || e.key === "ArrowDown"
-                    ? (index + 1) % 3
+                    ? 1 - index
                     : e.key === "ArrowLeft" || e.key === "ArrowUp"
-                      ? (index + 2) % 3
+                      ? 1 - index
                       : e.key === "Home"
                         ? 0
                         : e.key === "End"
-                          ? 2
+                          ? 1
                           : -1;
                 if (next < 0) return;
                 e.preventDefault();
-                setExecutionMode(modes[next]);
+                chooseMode(modes[next]);
                 e.currentTarget
                   .querySelectorAll<HTMLButtonElement>('[role="radio"]')
                   [next]?.focus();
               }}
               aria-label="Execution mode"
-              title="Execution for new tasks. Auto uses the manager’s routing. Ollama keeps task inference local; Cloud uses the approved hosted connection through OpenCode. Task routing uses the configured manager."
+              title="Choose where agents run. Local uses Ollama. Cloud uses your connected subscription and falls back to Local on a usage limit."
             >
               {(
                 [
-                  ["auto", "Auto"],
-                  ["local", "Ollama"],
+                  ["local", "Local"],
                   ["codex", "Cloud"],
                 ] as const
               ).map(([mode, label]) => (
@@ -821,7 +848,7 @@ function App() {
                   role="radio"
                   tabIndex={executionMode === mode ? 0 : -1}
                   aria-checked={executionMode === mode}
-                  onClick={() => setExecutionMode(mode)}
+                  onClick={() => chooseMode(mode)}
                 >
                   {label}
                 </button>
@@ -995,6 +1022,124 @@ function App() {
             </div>
           </div>
         </div>
+        {providerNotice && <p role="status">{providerNotice}</p>}
+        {page === "Studio" &&
+          currentRoom &&
+          (guideStep === "done" ? (
+            <button
+              className="button small"
+              onClick={() => setGuideStep("agent")}
+            >
+              Quick guide
+            </button>
+          ) : (
+            <section
+              className="panel startup-guide"
+              aria-label="Quick start guide"
+            >
+              <header className="panel-head">
+                <h2>Set up your room</h2>
+                <button
+                  className="button small"
+                  onClick={() => setGuideStep("done")}
+                >
+                  Skip guide
+                </button>
+              </header>
+              {guideStep === "agent" && (
+                <div>
+                  <h3>1. Give your Project Manager a specialist</h3>
+                  <p>
+                    Open the agent library, choose a destination room, and add
+                    DevOps Automator. Your manager can then delegate
+                    infrastructure work to that agent.
+                  </p>
+                  <button
+                    className="button primary"
+                    onClick={() => {
+                      setLibraryAgent(undefined);
+                      setLibraryTab("templates");
+                      setGuidedLibrary(true);
+                      setLibraryOpen(true);
+                    }}
+                  >
+                    Find DevOps Automator
+                  </button>
+                  <button
+                    className="button"
+                    onClick={() => setGuideStep("provider")}
+                  >
+                    Continue without adding
+                  </button>
+                </div>
+              )}
+              {guideStep === "provider" && (
+                <div>
+                  <h3>2. Choose where agents run</h3>
+                  <p>
+                    Start Ollama and choose an installed model in Connectors →
+                    Local LLM, then select Local in the header. For Cloud, open
+                    Connectors, connect your ChatGPT subscription, and enable
+                    approved Codex tasks. Cloud uses Local when the provider
+                    reports a usage limit.
+                  </p>
+                  <button
+                    className="button"
+                    onClick={() => setPage("Connectors")}
+                  >
+                    Open Connectors
+                  </button>
+                  <button
+                    className="button"
+                    onClick={() =>
+                      document
+                        .querySelector<HTMLButtonElement>(
+                          '.execution-switch [aria-checked="true"]',
+                        )
+                        ?.focus()
+                    }
+                  >
+                    Go to provider switch
+                  </button>
+                  <button
+                    className="button primary"
+                    onClick={() => setGuideStep("approval")}
+                  >
+                    Continue with{" "}
+                    {executionMode === "local" ? "Local" : "Cloud"}
+                  </button>
+                </div>
+              )}
+              {guideStep === "approval" && (
+                <div>
+                  <h3>3. Choose how approvals work</h3>
+                  <p>
+                    Auto-approve covers pending and future routine runs and
+                    manager routing for {currentRoom.name} in {project?.name}.
+                    It can authorize cloud usage and workspace edits. High-risk
+                    work and final epic sign-off still need your review.
+                  </p>
+                  <button
+                    className="button"
+                    disabled={
+                      changingAutoApproval ||
+                      projectAccessBusy ||
+                      currentRoom.projectId !== projectId
+                    }
+                    onClick={() => void toggleAutoApproval()}
+                  >
+                    {autoApprove ? "Turn off" : "Turn on"} Auto-approve
+                  </button>
+                  <button
+                    className="button primary"
+                    onClick={() => setGuideStep("done")}
+                  >
+                    Finish guide
+                  </button>
+                </div>
+              )}
+            </section>
+          ))}
         {error && (
           <div className="error-banner" role="alert">
             <CircleHelp size={16} />
@@ -1016,6 +1161,7 @@ function App() {
         )}
         {page === "Studio World" && (
           <StudioWorld
+            executionMode={executionMode}
             snapshot={state}
             health={health}
             agents={agents.filter(
@@ -1168,6 +1314,7 @@ function App() {
         )}
         {page === "Agents" && state.organization && (
           <StudioAgents
+            preferredProvider={preferredProvider}
             snapshot={state}
             departmentId={departmentId}
             onChanged={refreshAll}
@@ -1357,6 +1504,7 @@ function App() {
               <div className="run-detail">
                 {selected?.epic ? (
                   <EpicDetails
+                    executionMode={executionMode}
                     key={selected.id}
                     task={selected}
                     tasks={state.tasks}
@@ -1750,6 +1898,7 @@ function App() {
               <details className="compact-details">
                 <summary>Rooms, skills & advanced configuration</summary>
                 <OrganizationWorkbench
+                  preferredProvider={preferredProvider}
                   snapshot={state}
                   departmentId={departmentId}
                   health={health}
@@ -1773,6 +1922,14 @@ function App() {
       </main>
       {libraryOpen && state.organization && (
         <OrganizationWorkbench
+          preferredProvider={preferredProvider}
+          guided={guidedLibrary}
+          onGuidedAdd={(roomId) => {
+            if (departmentId !== roomId) switchDepartment(roomId);
+            setLibraryOpen(false);
+            setGuidedLibrary(false);
+            setGuideStep("provider");
+          }}
           initialInstanceId={libraryAgent}
           initialTab={libraryTab}
           snapshot={state}
@@ -1784,7 +1941,10 @@ function App() {
             setLibraryOpen(false);
             openRun(id);
           }}
-          onClose={() => setLibraryOpen(false)}
+          onClose={() => {
+            setLibraryOpen(false);
+            setGuidedLibrary(false);
+          }}
         />
       )}
       {projectPickerOpen && (
@@ -1797,6 +1957,7 @@ function App() {
       )}
       {studioCreatorOpen && (
         <StudioCreator
+          preferredProvider={preferredProvider}
           projects={state.projects}
           projectId={projectId}
           onClose={() => setStudioCreatorOpen(false)}
@@ -1822,11 +1983,9 @@ function App() {
               </span>
               <div>
                 <span className="eyebrow">
-                  {executionMode === "auto"
-                    ? "AUTOMATIC ROUTING"
-                    : executionMode === "local"
-                      ? "LOCAL OLLAMA"
-                      : "CODEX · CLOUD APPROVAL"}
+                  {executionMode === "local"
+                    ? "LOCAL OLLAMA"
+                    : "CODEX · CLOUD APPROVAL"}
                 </span>
                 <h2>Give your idea a task.</h2>
               </div>

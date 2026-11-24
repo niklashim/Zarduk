@@ -69,7 +69,7 @@ const instruction = (
   requiredPermissions: ["workspace_read"],
   version: "1",
 });
-export function seedOrganization(store: Store) {
+export function seedOrganization(store: Store, legacyTeam = true) {
   if (store.setting("organization:seeded", false)) return;
   const projectId = config.projects[0].id,
     now = stamp();
@@ -94,7 +94,8 @@ export function seedOrganization(store: Store) {
         disabled: false,
       },
     ];
-    for (const d of departments) store.saveRecord("department", d);
+    if (legacyTeam)
+      for (const d of departments) store.saveRecord("department", d);
     const skills: AgentSkill[] = [
       instruction(
         "planning",
@@ -293,7 +294,7 @@ export function seedOrganization(store: Store) {
               : ["infra_review", skill],
       })),
     ];
-    for (const r of roles) {
+    for (const r of legacyTeam ? roles : []) {
       const template: AgentTemplate = {
         id: `template_${r.id}`,
         name: r.name,
@@ -399,11 +400,11 @@ export function skillCompatibility(
   instance: AgentInstance,
   skillIds = instance.skillIds,
 ) {
-  return skillIssues(instance, organization(store).skills, skillIds);
+  return skillIssues(instance, store.records<AgentSkill>("skill"), skillIds);
 }
 
 export function expandSkills(store: Store, ids: string[]) {
-  const skills = organization(store).skills,
+  const skills = store.records<AgentSkill>("skill"),
     output = new Set<string>(),
     visiting = new Set<string>();
   function add(id: string) {
@@ -549,6 +550,7 @@ export async function assignment(
   return {
     instanceId: a.id,
     instanceName: a.name,
+    localModel: a.preferredModel || config.opencodeModel,
     templateId: t.id,
     templateVersion: t.version,
     role: t.role,

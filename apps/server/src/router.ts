@@ -60,6 +60,7 @@ export async function classify(
   ownerLabel = "task routing · game/dev_manager",
   signal?: AbortSignal,
   approvedManagerModel?: string,
+  local = false,
 ): Promise<RoutingDecision> {
   const eligible = agents.filter((a) => a.baseRole !== "dev_manager");
   if (!eligible.length)
@@ -110,6 +111,7 @@ export async function classify(
         }),
       },
       approvedManagerModel,
+      local,
     );
     if (!response.ok || !response.body)
       throw new Error(`Ollama routing HTTP ${response.status}`);

@@ -100,9 +100,44 @@ export function ProjectPicker({
           <HostFolders onSelect={onSelect} onClose={onClose} />
         ) : (
           <>
-            <p className="subtle">
-              Choose a folder within the Docker projects mount.
-            </p>
+            <div className="project-scope-note">
+              <p>
+                Zarduk runs in Docker, so it can only see folders inside its
+                projects mount:{" "}
+                {listing?.hostRoot ? (
+                  <code>{listing.hostRoot}</code>
+                ) : (
+                  <>
+                    the folder that contains the Zarduk repository (
+                    <code>PROJECTS_ROOT</code> in <code>.env</code>)
+                  </>
+                )}
+                .
+              </p>
+              <details>
+                <summary>What can agents reach?</summary>
+                <ul>
+                  <li>
+                    Agents work inside the folder you pick and everything below
+                    it, and nothing outside it. Keep a project in one root
+                    folder that holds everything they need: code, assets, docs
+                    and config. A sibling folder or a file elsewhere on your Mac
+                    isn't reachable.
+                  </li>
+                  <li>
+                    To use a folder outside this mount, share just that folder
+                    from <strong>Folders on this Mac</strong> (the containers
+                    restart briefly).
+                  </li>
+                  <li>
+                    Or set <code>PROJECTS_ROOT</code> in <code>.env</code> to a
+                    parent folder, such as <code>/Users/you/Code</code>, and run{" "}
+                    <code>npm run docker:up</code>. Agents with project tools
+                    can then reach every project under it.
+                  </li>
+                </ul>
+              </details>
+            </div>
             <form
               className="project-picker-path"
               onSubmit={(e) => {

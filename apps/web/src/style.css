@@ -4626,10 +4626,10 @@ select[aria-label="Project tool access"] {
   color: var(--muted);
 }
 .setup-check li.ok svg {
-  color: #6dd88a;
+  color: light-dark(#207838, #6dd88a);
 }
 .setup-check li.todo svg {
-  color: #e8b756;
+  color: light-dark(#886113, #e8b756);
 }
 .setup-check li p {
   margin: 4px 0 0;
@@ -4649,16 +4649,29 @@ select[aria-label="Project tool access"] {
   margin: 16px 0 4px;
 }
 .project-picker-tabs .button.active {
-  border-color: hsl(var(--nh, 265.5) calc(var(--nk, 1) * 60%) 65%);
-  color: hsl(var(--nh, 268.8) calc(var(--nk, 1) * 40%) 92%);
+  border-color: light-dark(
+    hsl(var(--nh, 265.5) calc(var(--nk, 1) * 60%) 43%),
+    hsl(var(--nh, 265.5) calc(var(--nk, 1) * 60%) 65%)
+  );
+  color: light-dark(
+    hsl(var(--nh, 268.8) calc(var(--nk, 1) * 40%) 16%),
+    hsl(var(--nh, 268.8) calc(var(--nk, 1) * 40%) 92%)
+  );
 }
 .host-folders-callout,
 .host-folders-progress {
   margin: 14px 0;
   padding: 12px 14px;
-  border: 1px solid hsl(var(--nh, 40) calc(var(--nk, 1) * 60%) 45%);
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 40) calc(var(--nk, 1) * 60%) 63%),
+      hsl(var(--nh, 40) calc(var(--nk, 1) * 60%) 45%)
+    );
   border-radius: 10px;
-  background: hsl(var(--nh, 40) calc(var(--nk, 1) * 40%) 14%);
+  background: light-dark(
+    hsl(var(--nh, 40) calc(var(--nk, 1) * 40%) 91.6%),
+    hsl(var(--nh, 40) calc(var(--nk, 1) * 40%) 14%)
+  );
 }
 .host-folders-callout p {
   margin: 6px 0;
@@ -4668,15 +4681,21 @@ select[aria-label="Project tool access"] {
   margin: 4px 0 6px;
   padding: 4px 8px;
   border-radius: 6px;
-  background: #0006;
+  background: light-dark(#0000002e, #0006);
   font-size: 13px;
 }
 .host-folders-progress {
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  border-color: hsl(var(--nh, 210) calc(var(--nk, 1) * 50%) 45%);
-  background: hsl(var(--nh, 210) calc(var(--nk, 1) * 35%) 14%);
+  border-color: light-dark(
+    hsl(var(--nh, 210) calc(var(--nk, 1) * 50%) 63%),
+    hsl(var(--nh, 210) calc(var(--nk, 1) * 50%) 45%)
+  );
+  background: light-dark(
+    hsl(var(--nh, 210) calc(var(--nk, 1) * 35%) 91.6%),
+    hsl(var(--nh, 210) calc(var(--nk, 1) * 35%) 14%)
+  );
 }
 .host-folders-progress p {
   margin: 4px 0 0;
@@ -4687,7 +4706,7 @@ select[aria-label="Project tool access"] {
   width: 16px;
   height: 16px;
   margin-top: 2px;
-  border: 2px solid #fff4;
+  border: 2px solid light-dark(#14141444, #fff4);
   border-top-color: #fff;
   border-radius: 50%;
   animation: host-folders-spin 0.9s linear infinite;
@@ -4711,7 +4730,11 @@ select[aria-label="Project tool access"] {
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
-  border: 1px solid hsl(var(--nh, 265.5) calc(var(--nk, 1) * 19.8%) 26%);
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 265.5) calc(var(--nk, 1) * 19.8%) 82%),
+      hsl(var(--nh, 265.5) calc(var(--nk, 1) * 19.8%) 26%)
+    );
   border-radius: 10px;
 }
 .host-folders-name {
@@ -4731,12 +4754,12 @@ select[aria-label="Project tool access"] {
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 999px;
-  border: 1px solid #fff3;
+  border: 1px solid light-dark(#14141433, #fff3);
   opacity: 0.8;
 }
 .host-folders-badge.mounted {
-  border-color: hsl(150 50% 45%);
-  color: hsl(150 60% 75%);
+  border-color: light-dark(hsl(150 50% 32%), hsl(150 50% 45%));
+  color: light-dark(hsl(150 60% 24%), hsl(150 60% 75%));
 }
 .host-folders-actions,
 .host-folders-confirm,
@@ -4756,10 +4779,24 @@ select[aria-label="Project tool access"] {
 }
 .host-folders-reason {
   margin: 0 0 12px;
-  color: hsl(40 80% 75%);
+  color: light-dark(hsl(35 90% 28%), hsl(40 80% 75%));
 }
 @media (prefers-reduced-motion: reduce) {
   .host-folders-spinner {
     animation: none;
   }
+}
+
+.project-scope-note {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.project-scope-note p {
+  margin: 0 0 4px;
+}
+.project-scope-note ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
 }

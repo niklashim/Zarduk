@@ -55,8 +55,8 @@ const ROLE_PROFILE = "## Your role profile\n";
 /**
  * Local models: keep the role profile to about 15% of the context window
  * (≈4 chars/token): ~2.5K tokens at 16K, ~4.9K at 32K. OpenCode's own prompt
- * and tools take ~10K tokens and the reply needs ~2K, so the rest stays free
- * for the task and the files it reads. Project guidance and skills, which come
+ * and tools take ~2.6K tokens (measured) and the reply ~2K, so the rest stays
+ * free for the task and the files it reads. Project guidance and skills, which come
  * first, are never trimmed here.
  */
 export function fitRoleProfile(instructions: string, contextTokens: number) {

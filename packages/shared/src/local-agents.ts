@@ -1,7 +1,7 @@
 /**
- * Compact agent profiles for local models. Library profiles run 3–8K tokens;
- * with OpenCode's own ~10K-token prompt that leaves a 16K local model almost no
- * room for the actual files. These keep only what changes behaviour: role,
+ * Compact agent profiles for local models. Library profiles run 3–8K tokens,
+ * on top of OpenCode's own ~2.6K-token prompt and tools (measured), the
+ * reply and every file read; on a 16K local model that crowds out the files. These keep only what changes behaviour: role,
  * working method, what to report, and limits (≈300–550 tokens each).
  */
 export type LocalAgent = {
@@ -236,9 +236,9 @@ ${report}`,
  * Tiny profiles for very small models (~0.5B–3B parameters, 4K–8K context),
  * each under ~120 tokens: a one-line role, a few numbered steps, the output
  * format and a limit. Small models follow short concrete steps far better
- * than prose. OpenCode's own prompt and tools take ~10K tokens, so on such
- * models these suit Project Manager chat and the read-only Ollama analysis
- * tool, not OpenCode tasks. Keys start with `tiny_`.
+ * than prose. OpenCode's first request is ~3.3K tokens and the reply ~2K, so
+ * 4K models can't run OpenCode tasks and 8K ones only small ones; these suit
+ * Project Manager chat and the read-only Ollama analysis tool best. Keys start with `tiny_`.
  */
 const tiny = (
   agent: Omit<LocalAgent, "instructions">,

@@ -273,8 +273,9 @@ if (installedCurrent) {
   );
   if (!pinned || pinned < MIN_CODING_CONTEXT)
     log(
-      `  ⚠ This is the usual cause of stalled or timed-out local tasks. OpenCode needs`,
-      `    ${MIN_CODING_CONTEXT.toLocaleString("en-US")}+ tokens, and Ollama silently cuts off the start of longer prompts.`,
+      `  ⚠ This is the usual cause of stalled or timed-out local tasks. OpenCode's first request`,
+      `    is ~3.3K tokens and grows with every file it reads; ${MIN_CODING_CONTEXT.toLocaleString("en-US")} is comfortable. Ollama silently`,
+      `    cuts off the start of longer prompts, including the instructions.`,
     );
 }
 log("");

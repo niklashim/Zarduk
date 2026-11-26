@@ -77,9 +77,13 @@ the selected folder.
 ## Size the local model to your computer
 
 Local tasks that stall, loop or hit **Task timeout exceeded** are usually caused
-by the model’s context window, not its speed. OpenCode sends 10K+ tokens of
-instructions and tool definitions through Ollama’s OpenAI-compatible API, and
-that API ignores per-request context sizes. Unless the model pins `num_ctx` in
+by the model’s context window, not its speed. Every OpenCode step sends its
+instructions, tool definitions, the task and the files read so far through
+Ollama’s OpenAI-compatible API; the first request alone is about 3.3K tokens
+(~2.1K of tool definitions, ~0.5K of OpenCode’s system prompt, the rest the
+agent profile and task; measure your own setup with `npm run measure:context`),
+and it grows as the agent reads files. That API ignores per-request context
+sizes. Unless the model pins `num_ctx` in
 its Modelfile, Ollama loads it with the server default (often 4,096 tokens) and
 silently drops the start of the prompt, including the instructions.
 
@@ -284,11 +288,12 @@ agent, not the full profile, so routing stays fast on small models.
 **Tiny (very small models)** holds 11 profiles of about 100 tokens each, written
 as a few numbered steps: Tiny Project Manager, Summarizer, Code Explainer,
 Commit & Changelog Writer, Doc Drafter, Test Drafter, Bug Triager, Diff
-Reviewer, Namer, Translator and UI Copywriter. OpenCode's own prompt and tool
-definitions take about 10K tokens, so a model with an 8K or smaller context
-can't run OpenCode tasks whatever the profile size. Tiny models still work for
-Project Manager chat and routing and for the read-only **Ollama analysis**
-execution tool, which sends the task straight to Ollama without tools.
+Reviewer, Namer, Translator and UI Copywriter. OpenCode's first request is
+about 3.3K tokens before any files, and the reply needs ~2K more, so 8K is the
+practical minimum for OpenCode tasks (small, focused ones) and 16K is
+comfortable; a 4K model can't run them. Tiny models work well for Project
+Manager chat and routing and for the read-only **Ollama analysis** execution
+tool, which sends the task straight to Ollama without tools.
 
 When the header is on **Local** but a room's agents use large profiles,
 Zarduk offers to switch them to their compact local editions (a Frontend

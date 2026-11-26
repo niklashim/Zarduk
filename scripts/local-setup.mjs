@@ -2,8 +2,9 @@
 // No I/O here so the recommendations can be unit-tested.
 
 export const GiB = 1024 ** 3;
-// OpenCode's system prompt and tool schemas alone use roughly 8–10K tokens, so
-// anything below this truncates the instructions and the run stalls.
+// OpenCode's first request is ~3.3K tokens (tools ~2.1K, system ~0.5K; see
+// npm run measure:context) and grows with every file read, plus ~2K for the
+// reply. 8K works for small tasks; 16K is the comfortable minimum we size for.
 export const MIN_CODING_CONTEXT = 16384;
 const CONTEXT_STEPS = [32768, 24576, 16384, 12288, 8192];
 // Studio + OpenCode worker containers (worker mem_limit is 2 GiB).

@@ -5,6 +5,17 @@ design, research, and QA. Give each studio a team and a project folder, submit
 single tasks or multi-stage epics, and follow assignments, approvals, and results from the
 dashboard, the pixel office, or Room Chat.
 
+- **Runs on your own models.** Local tasks use Ollama; Zarduk sizes the model's
+  context window automatically, and `npm run doctor` recommends a setup that fits
+  your computer. Codex and Claude are optional.
+- **Specific agents for specific projects.** Start a studio with a Project
+  Manager, Developer and QA Tester, get specialists suggested from the project
+  folder, or pick from 300+ agent profiles tagged by size for local or cloud
+  models.
+- **You stay in control.** Every run needs your approval (or a safe
+  auto-approve level), writable runs are checkpointed and can be reverted, and a
+  notification history keeps track of what waits for you.
+
 ![Studio World showing a demo team, task board, and Ollama and OpenCode stations](docs/screenshots/studio-world.png)
 
 ## Quick start
@@ -16,6 +27,7 @@ If you are starting with an empty Ollama installation, run `ollama pull qwen3.5:
 Clone the repository or extract a source archive, then run this from its root. Docker installs the application dependencies during the build.
 
 ```sh
+npm run doctor      # optional: check your hardware and Ollama, recommend a model
 npm run docker:up
 ```
 
@@ -85,23 +97,27 @@ measured prompt and generation speed. It also prints the Ollama server
 variables for your platform, such as `OLLAMA_NUM_PARALLEL=1`,
 `OLLAMA_KEEP_ALIVE=30m` and `OLLAMA_FLASH_ATTENTION=1`.
 
-**Connectors → Local LLM** shows the context window each task really gets, and
-flags a model that only partly fits on the GPU.
+**Settings & Connectors → Local LLM** shows the context window each task really
+gets, and flags a model that only partly fits on the GPU.
 
 ## Tour the app
 
 These screenshots use a demo workspace. The tasks, chat, and connection
 statuses illustrate the interface.
 
-| Section          | What you can do there                                                              |
-| ---------------- | ---------------------------------------------------------------------------------- |
-| **Studio**       | Submit a task or epic and filter current work by status or review needs.           |
-| **Studio World** | Inspect agents and model stations, review pending work, and read finished reports. |
-| **Room Chat**    | Follow agent updates, tag teammates, and ask the Project Manager to hand off work. |
-| **Agents**       | Manage room members, browse templates, and configure models and instructions.      |
-| **Tasks**        | Work through the epic board, review plans, approve runs, and inspect results.      |
-| **Logs**         | Filter execution events and follow assignments, errors, and file changes.          |
-| **Connectors**   | Select guided setup for OpenCode, Codex, Claude task briefs, or local Ollama.      |
+| Section                   | What you can do there                                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Studio**                | Submit a task or epic and filter current work by status or review needs.                                   |
+| **Studio World**          | See each agent at its own desk, the model stations, and a task board showing what waits for you.           |
+| **Room Chat**             | Follow agent updates, tag teammates, and ask the Project Manager to hand off work.                         |
+| **Agents**                | Manage room members, browse the agent library by category and size, and configure models and instructions. |
+| **Tasks**                 | Work through the epic board, approve stages, inspect results, and revert a task's changes.                 |
+| **Logs**                  | Filter execution events and follow assignments, errors, and file changes.                                  |
+| **Settings & Connectors** | Theme, notifications, project guidance (`AGENTS.md`), and setup for OpenCode, Codex, Claude and Ollama.    |
+
+The bell in the header keeps a history of approvals, epic sign-offs and
+suggestions you closed. Hover over a control for two seconds to see what it
+does.
 
 ### Room Chat
 
@@ -174,12 +190,13 @@ Select **Review a plan first** to review proposed steps and validation before ex
 
 ## Run and review an epic
 
-1. Choose **Local** for Ollama or **Cloud** for the connected Codex subscription in the header. A fresh workspace starts with a Project Manager. Follow the quick guide to add a DevOps specialist from the bundled agent library.
+1. Choose **Local** for Ollama or **Cloud** for the connected Codex subscription in the header. A fresh workspace starts with a Project Manager. The quick guide adds a Developer and a QA Tester in one click, or opens the agent library.
 2. In Studio’s **Epic** panel, enter the goal and click **Start epic**. The Project Manager
    outlines the stages and assigns the first specialist with a concrete brief.
    Each stage also receives the previous stage’s report and changed files.
-3. Open the subtask in **Tasks** and review its brief and scope. Approve the
-   run when ready. Tasks with edit access require checkpoint consent.
+3. The epic view shows the stage that's **Ready for your review** with its
+   brief, specialist and access. Choose **Approve and run** there, or open it in
+   **Tasks** for details. Tasks with edit access save a checkpoint first.
 4. Read the specialist’s report, changed files, and logs. The manager can
    assign verification or fixes based on each handoff. In the epic’s
    **Message the Project Manager** section, ask questions about progress or
@@ -187,15 +204,18 @@ Select **Review a plan first** to review proposed steps and validation before ex
 5. When the manager requests final review, choose **Approve and close epic**
    or send feedback to continue. Use **Reopen epic** on a closed epic to send
    more feedback. For standalone work, use **Tasks → New task**.
-6. On an epic marked **Needs attention**, choose **Delete epic** to remove it
-   from Tasks and cancel its pending subtasks. **Restore history** lets you
+6. If a stage stops (cancelled, interrupted or failed before it started), choose
+   **Retry this stage** to run the same brief with the same specialist, or
+   **Resume epic** to let the Project Manager decide. **Delete epic** removes it
+   from Tasks and cancels its pending subtasks; **Restore history** lets you
    review the cancelled epic, its completed work, and its logs.
 
 Zarduk runs one specialist at a time across studios. Approved tasks wait for
-the shared worker slot and start when eligible. A manager using the configured
-free model or Ollama can answer chat while a hosted specialist is running.
-Codex chat waits for the shared slot. The local Ollama service is shared by the
-rooms.
+the shared worker slot and start when eligible. While a hosted (Cloud)
+specialist runs, the local model stays free for routing, planning, manager
+reviews and chat. Already-routed requests are assigned even while the local
+model is busy, so you can review and approve the next task during a long run.
+The local Ollama service is shared by the rooms.
 
 Use **Auto-approve** in the header to approve pending and future work in the
 selected room and workspace. It starts at **Safe · local read-only**, which
@@ -237,8 +257,10 @@ each task the agent runs:
 
 **Local (compact)** holds short profiles written for local models: Project
 Manager, Developer, QA Tester, Code Reviewer, Frontend and Backend Developer,
-DevOps Engineer, Technical Writer, UI Designer and Security Reviewer. Select
-**Fits local models** to hide the large profiles. On local runs, Zarduk trims a
+DevOps Engineer, Technical Writer, UI Designer and Security Reviewer. Use the
+**Profile size** filters in the library, or **Settings & Connectors → Agent
+library shows**, to see only local-friendly or only cloud-sized profiles. On
+local runs, Zarduk trims a
 long profile to about 15% of the context window (code examples go first).
 It never trims your project’s `AGENTS.md` or attached skills, which take
 precedence over the profile. The Project Manager sees a short summary of each
@@ -285,12 +307,12 @@ validation capabilities come from the configured runtime and providers.
 
 The header selects the provider for new room messages and tasks. Local is the initial choice. Cloud uses the subscription and falls back to the selected local model on a provider usage limit. If an execution has already used tools, review its partial result before retrying locally.
 
-To connect Codex, open **Connectors → Codex**, sign in to your ChatGPT subscription
+To connect Codex, open **Settings & Connectors → Codex**, sign in to your ChatGPT subscription
 through OpenCode, and select **Enable approved Codex tasks**. OpenCode keeps
 its connection credentials in the private `opencode-data` Docker volume and
 uses its own sign-in.
 
-To connect Claude, open **Connectors → Claude** and select **Sign in with
+To connect Claude, open **Settings & Connectors → Claude** and select **Sign in with
 Claude**. Sign in to your Claude Console account in the browser tab that opens,
 approve access, and paste the code shown back into Studio. From a terminal,
 `npm run claude:login` does the same (`claude:status` and `claude:logout` check
@@ -305,6 +327,19 @@ overrides the default model, `claude-opus-5-5`. For native development, install
 the CLI (`brew install anthropics/tap/ant`) and run `ant auth login`.
 
 In **Studio World**, inspect an agent and choose its **Local model** to override the studio’s Ollama model. Specialist plan preparation uses Ollama. The header controls routing, manager chat and specialist execution. Cloud manager routing and specialist execution have separate approvals.
+
+## Settings
+
+**Settings & Connectors → Settings** holds per-browser preferences:
+
+- **Theme:** Original (purple), Graphite, Slate, Charcoal or Forest. The whole
+  interface, including the Studio World room, follows it.
+- **Agent library shows:** all profiles, only local-friendly ones, or only full
+  profiles for Cloud.
+- **Notifications:** a browser notification when something waits for you while
+  the tab is in the background. The bell's history works either way.
+
+**Project guidance** edits the selected project's `AGENTS.md` (see above).
 
 ## Configuration and storage
 
@@ -340,15 +375,26 @@ npm ci
 npm run check
 ```
 
-The browser suite exercises task creation, approvals, and configuration. Run it against a disposable Studio workspace and Docker volumes. Some checks require specific model or account fixtures. See [development setup](docs/DEVELOPMENT.md).
+`npm run check` runs the unit and integration tests, type check and build;
+GitHub Actions runs the same checks, plus formatting and a Docker image build,
+on every push to `main` and every pull request.
+
+The browser suite exercises task creation, approvals, and configuration, so
+never run it against the Studio you work in. `npm run test:e2e:isolated` builds a
+throwaway stack, runs the suite and removes everything afterwards. Some checks
+require specific model or account fixtures. See
+[development setup](docs/DEVELOPMENT.md).
 
 - If Ollama appears offline, check installed models with
   `curl http://127.0.0.1:11434/api/tags` from the host.
 - If hosted work is waiting, open the task to check its approval, dependencies,
   and queue status. An active specialist holds the worker slot.
-- If Codex is signed out, check the ChatGPT subscription under **Connectors**.
+- If local tasks stall or time out, run `npm run doctor -- --probe` and check
+  **Settings & Connectors → Local LLM** for the context window and GPU fit.
+- If Codex is signed out, check the ChatGPT subscription under **Settings &
+  Connectors**.
 - If the free manager is rate limited, review the cooldown and fallback setting
-  under **Connectors**.
+  under **Settings & Connectors**.
 - For an unexpected task state, check **Logs** or run `docker compose logs -f studio`.
 
 [Development setup](docs/DEVELOPMENT.md)

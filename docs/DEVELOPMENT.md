@@ -30,7 +30,7 @@ The test container reaches Studio on its internal port. Several scenarios assume
 
 ## Optional Codex CLI bridge
 
-The standard Docker stack runs Studio and the OpenCode worker. **Connectors → Codex** uses that worker for ChatGPT sign-in and approved tasks. The separate CLI bridge supports the legacy read-only adapter and keeps its own login in a Docker volume. Starting the bridge alongside the default stack leaves the dashboard on OpenCode.
+The standard Docker stack runs Studio and the OpenCode worker. **Settings & Connectors → Codex** uses that worker for ChatGPT sign-in and approved tasks. The separate CLI bridge supports the legacy read-only adapter and keeps its own login in a Docker volume. Starting the bridge alongside the default stack leaves the dashboard on OpenCode.
 
 For CLI bridge work, `npm run docker:codex` adds the bridge using `docker/compose.codex.yaml`. Use `npm run codex:login` and `npm run codex:status` for its separate CLI session. Stop that stack with `docker compose -f compose.yaml -f docker/compose.codex.yaml down`.
 

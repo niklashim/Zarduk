@@ -13,7 +13,7 @@ import {
 } from "../../../packages/shared/src/context.js";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { localAgentTemplateId } from "../../../packages/shared/src/local-agents.js";
-import { applyTheme } from "./preferences.js";
+import { applyTheme, notifyOwner } from "./preferences.js";
 import { SettingsPanel } from "./settings-panel.js";
 
 // Apply the saved theme before the first paint to avoid a colour flash.
@@ -529,6 +529,28 @@ function App() {
     ),
   };
   const visibleWork = workByFilter[workFilter];
+  // Notify (opt-in, background tab only) when new work starts waiting for the
+  // owner. The first snapshot only seeds the list, so reloads stay quiet.
+  const waitingForOwner = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (loading) return;
+    const waiting = state.tasks.filter(
+      (t) =>
+        t.state === "awaiting_approval" ||
+        (t.epic?.phase === "awaiting_owner" && t.state === "draft"),
+    );
+    const seen = waitingForOwner.current;
+    waitingForOwner.current = new Set(waiting.map((t) => t.id));
+    if (!seen) return;
+    for (const t of waiting.filter((t) => !seen.has(t.id)))
+      notifyOwner(
+        t.epic?.phase === "awaiting_owner"
+          ? "Epic ready for your sign-off"
+          : "Waiting for your approval",
+        `${t.title}${t.assignment?.instanceName ? ` · ${t.assignment.instanceName}` : ""}`,
+        `zarduk-${t.id}`,
+      );
+  }, [state.tasks, loading]);
   const project = state.projects.find((p) => p.id === projectId);
   const autoApprovalScope = state.autoApprovalScopes?.find(
     (scope) =>

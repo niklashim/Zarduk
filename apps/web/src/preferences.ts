@@ -40,11 +40,21 @@ export type ThemeId = (typeof themes)[number]["id"];
 /** Which library profiles to show by default: local-sized, cloud-sized or all. */
 export type AgentScope = "all" | "local" | "cloud";
 
-type Preferences = { theme: ThemeId; agentScope: AgentScope };
-const defaults: Preferences = { theme: "original", agentScope: "all" };
+type Preferences = {
+  theme: ThemeId;
+  agentScope: AgentScope;
+  /** Browser notifications when something waits for the owner. */
+  notify: "on" | "off";
+};
+const defaults: Preferences = {
+  theme: "original",
+  agentScope: "all",
+  notify: "off",
+};
 const keys: Record<keyof Preferences, string> = {
   theme: "zarduk.theme",
   agentScope: "zarduk.agentScope",
+  notify: "zarduk.notify",
 };
 const changed = "zarduk-preferences";
 
@@ -87,4 +97,16 @@ export function usePreference<K extends keyof Preferences>(key: K) {
     };
   }, [key]);
   return [value, (next: Preferences[K]) => savePreference(key, next)] as const;
+}
+
+/** Show a notification if the owner opted in and the tab isn't in view. */
+export function notifyOwner(title: string, body: string, tag: string) {
+  if (read("notify") !== "on" || !document.hidden) return;
+  if (typeof Notification === "undefined") return;
+  if (Notification.permission !== "granted") return;
+  const note = new Notification(title, { body, tag });
+  note.onclick = () => {
+    window.focus();
+    note.close();
+  };
 }

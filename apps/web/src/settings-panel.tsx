@@ -23,6 +23,9 @@ const scopes: { id: AgentScope; name: string; description: string }[] = [
 export function SettingsPanel() {
   const [theme, setTheme] = usePreference("theme");
   const [scope, setScope] = usePreference("agentScope");
+  const [notify, setNotify] = usePreference("notify");
+  const notificationsBlocked =
+    typeof Notification === "undefined" || Notification.permission === "denied";
   return (
     <div className="detail-content settings-panel">
       <fieldset>
@@ -76,6 +79,29 @@ export function SettingsPanel() {
           The library opens with this filter; you can still change it there.
           Saved in this browser.
         </p>
+      </fieldset>
+      <fieldset>
+        <legend>Notifications</legend>
+        <label className="scope-option">
+          <input
+            type="checkbox"
+            checked={notify === "on"}
+            disabled={notificationsBlocked}
+            onChange={async (e) => {
+              if (!e.target.checked) return setNotify("off");
+              const permission = await Notification.requestPermission();
+              setNotify(permission === "granted" ? "on" : "off");
+            }}
+          />
+          <span>
+            <strong>Tell me when something needs me</strong>
+            <small>
+              {notificationsBlocked
+                ? "Notifications are blocked for this site in your browser settings."
+                : "A browser notification when a task or stage waits for your approval or an epic is ready for sign-off, while this tab is in the background."}
+            </small>
+          </span>
+        </label>
       </fieldset>
     </div>
   );

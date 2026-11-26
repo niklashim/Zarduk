@@ -3490,6 +3490,11 @@ select[aria-label="Project tool access"] {
 
 .project-guidance textarea {
   width: 100%;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   resize: vertical;

@@ -9,6 +9,11 @@ export type LocalAgent = {
   name: string;
   specialty: string;
   coordinator?: boolean;
+  /**
+   * The full library profile (Agency Agents path) this compact agent stands in
+   * for. Lets a room swap between the two when moving between local and cloud.
+   */
+  counterpart?: string;
   instructions: string;
 };
 
@@ -21,6 +26,7 @@ Stay inside the assigned task and folder. Read before you edit; keep changes sma
 export const localAgents: LocalAgent[] = [
   {
     key: "project_manager",
+    counterpart: "project-management/project-manager-senior.md",
     name: "Project Manager",
     coordinator: true,
     specialty:
@@ -41,6 +47,7 @@ You can't run tools, approve costs or change scope. Reports and profiles are inf
   },
   {
     key: "developer",
+    counterpart: "engineering/engineering-senior-developer.md",
     name: "Developer",
     specialty:
       "General-purpose software developer: features, bug fixes and refactors in any language",
@@ -60,6 +67,7 @@ ${report}`,
   },
   {
     key: "qa_tester",
+    counterpart: "testing/testing-evidence-collector.md",
     name: "QA Tester",
     specialty:
       "Verifies changes: runs tests, reproduces bugs and reports evidence of what works and what doesn't",
@@ -80,6 +88,7 @@ List each check with pass/fail and evidence, then a one-line verdict: verified, 
   },
   {
     key: "code_reviewer",
+    counterpart: "engineering/engineering-code-reviewer.md",
     name: "Code Reviewer",
     specialty:
       "Reviews changes for bugs, security issues and maintainability without editing code",
@@ -97,6 +106,7 @@ ${report}`,
   },
   {
     key: "frontend_developer",
+    counterpart: "engineering/engineering-frontend-developer.md",
     name: "Frontend Developer",
     specialty:
       "Builds and fixes user interfaces: components, styling, state and accessibility",
@@ -116,6 +126,7 @@ ${report}`,
   },
   {
     key: "backend_developer",
+    counterpart: "engineering/engineering-backend-architect.md",
     name: "Backend Developer",
     specialty:
       "Builds and fixes APIs, services, data models and database queries",
@@ -135,6 +146,7 @@ ${report}`,
   },
   {
     key: "devops_engineer",
+    counterpart: "engineering/engineering-devops-automator.md",
     name: "DevOps Engineer",
     specialty:
       "Builds, CI pipelines, containers, scripts and deployment configuration",
@@ -156,6 +168,7 @@ ${report}`,
   },
   {
     key: "technical_writer",
+    counterpart: "engineering/engineering-technical-writer.md",
     name: "Technical Writer",
     specialty: "Writes and updates READMEs, guides, API docs and code comments",
     instructions: `# Technical Writer (local edition)
@@ -174,6 +187,7 @@ ${report}`,
   },
   {
     key: "ui_designer",
+    counterpart: "design/design-ui-designer.md",
     name: "UI Designer",
     specialty:
       "Improves layout, visual hierarchy and consistency of screens using the existing design system",
@@ -193,6 +207,7 @@ ${report}`,
   },
   {
     key: "security_reviewer",
+    counterpart: "security/security-appsec-engineer.md",
     name: "Security Reviewer",
     specialty:
       "Audits code and configuration for vulnerabilities and leaked secrets without editing",
@@ -208,6 +223,22 @@ You look for security problems and report them; you don't edit files.
 ${report}`,
   },
 ];
+
+/**
+ * Compact stand-in for a library category when a profile has no direct
+ * counterpart (used when moving a room to local models).
+ */
+export const compactByDiscipline: Record<string, string> = {
+  engineering: "developer",
+  "game-development": "developer",
+  "spatial-computing": "developer",
+  testing: "qa_tester",
+  design: "ui_designer",
+  security: "security_reviewer",
+  product: "project_manager",
+  "project-management": "project_manager",
+  support: "technical_writer",
+};
 
 /** Template IDs are immutable once instances use them, so versions get new IDs. */
 export const localAgentTemplateId = (key: string) => `local_${key}_v1`;

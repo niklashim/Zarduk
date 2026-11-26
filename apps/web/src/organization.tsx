@@ -25,7 +25,26 @@ import "./organization.css";
 import { AgentInstructions } from "./instructions.js";
 import { TemplateDrawer } from "./template-drawer.js";
 import { AgencyBulkImport } from "./agency-import.js";
-import { currentLibraryTemplates } from "../../../packages/shared/src/agency.js";
+import {
+  agentRoleLabel,
+  currentLibraryTemplates,
+} from "../../../packages/shared/src/agency.js";
+import {
+  permissionMode,
+  permissionModeLabels,
+  permissionsForMode,
+  type PermissionMode,
+} from "../../../packages/shared/src/permissions.js";
+
+/** Help text for each access level; honest about what shell can do. */
+const accessHelp: Record<PermissionMode, string> = {
+  read: "Reads and searches files. Cannot run commands or change anything.",
+  commands:
+    "Reads files and runs commands such as tests, builds and linters, with no file-editing tools. Commands can still change files, so every run saves a checkpoint first and can be reverted.",
+  edit: "Reads, edits and creates files and runs commands. Every run saves a checkpoint first and can be reverted.",
+  "edit-restricted":
+    "Older setting: edits files but cannot run commands. Choose another level to change it.",
+};
 type Props = {
   preferredProvider: "local" | "cloud";
   snapshot: Snapshot;
@@ -326,8 +345,10 @@ export function OrganizationWorkbench({
                       </span>
                       <p>{t?.specialty}</p>
                       <small>
-                        {a.id} · {a.permissions.workspace} workspace ·{" "}
-                        {a.executionTool}
+                        {t ? `${agentRoleLabel(t)} · ` : ""}
+                        {
+                          permissionModeLabels[permissionMode(a.permissions)]
+                        } · {a.executionTool}
                       </small>
                       <div className="org-skill-chips">
                         {a.skillIds.map((id) => (
@@ -451,7 +472,7 @@ export function OrganizationWorkbench({
                             departmentId: d.id,
                             permissions: {
                               ...editing.permissions,
-                              workspace: "read",
+                              ...permissionsForMode("read"),
                               projectIds: [d.projectId],
                             },
                           });
@@ -502,55 +523,44 @@ export function OrganizationWorkbench({
                         ))}
                       </select>
                     </label>
-                    <label>
-                      Workspace policy
-                      <select
-                        aria-label="Instance workspace policy"
-                        value={editing.permissions.workspace}
-                        onChange={(e) =>
-                          setEditing({
-                            ...editing,
-                            permissions: {
-                              ...editing.permissions,
-                              workspace: e.target.value as "read" | "edit",
-                              ...(e.target.value === "read"
-                                ? { tools: "restricted" as const }
-                                : {}),
-                            },
-                          })
-                        }
-                      >
-                        <option value="read">Read only</option>
-                        <option value="edit">
-                          Bounded edits · owner consent
-                        </option>
-                      </select>
-                    </label>
                   </div>
-                  <label>
-                    Tools
-                    <select
-                      aria-label="Instance project tools"
-                      value={editing.permissions.tools || "restricted"}
-                      onChange={(e) =>
-                        setEditing({
-                          ...editing,
-                          permissions: {
-                            ...editing.permissions,
-                            tools: e.target.value as "project" | "restricted",
-                            ...(e.target.value === "project"
-                              ? { workspace: "edit" as const }
-                              : {}),
-                          },
-                        })
-                      }
-                    >
-                      <option value="project">
-                        Project tools · terminal & internet
-                      </option>
-                      <option value="restricted">Restricted tools</option>
-                    </select>
-                  </label>
+                  <fieldset className="org-access">
+                    <legend>What this agent can do</legend>
+                    {(
+                      [
+                        "read",
+                        "commands",
+                        "edit",
+                        ...(permissionMode(editing.permissions) ===
+                        "edit-restricted"
+                          ? (["edit-restricted"] as const)
+                          : []),
+                      ] as PermissionMode[]
+                    ).map((mode) => (
+                      <label className="org-check" key={mode}>
+                        <input
+                          type="radio"
+                          name={`access-${editing.id}`}
+                          value={mode}
+                          checked={permissionMode(editing.permissions) === mode}
+                          onChange={() =>
+                            setEditing({
+                              ...editing,
+                              permissions: {
+                                ...editing.permissions,
+                                ...permissionsForMode(mode),
+                              },
+                            })
+                          }
+                        />
+                        <span>
+                          <strong>{permissionModeLabels[mode]}</strong>
+                          <br />
+                          <small>{accessHelp[mode]}</small>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
                   <fieldset>
                     <legend>Authorized workspaces</legend>
                     {snapshot.projects.map((p) => (
@@ -595,15 +605,17 @@ export function OrganizationWorkbench({
                       checked={consent}
                       onChange={(e) => setConsent(e.target.checked)}
                     />
-                    I authorize the selected workspace edits and project tool
-                    access
+                    I authorize the selected access: file edits and/or running
+                    commands in the selected workspaces
                   </label>
                   <p className="capability-note">
                     <ShieldCheck size={14} />
-                    No SSH or production connectors are configured. Project
-                    tools provide terminal commands and public internet inside
-                    Docker. Sensitive remote operations require explicit task
-                    authorization and credentials; skills do not grant them.
+                    No SSH or production connectors are configured. Running
+                    commands gives a terminal and public internet inside Docker;
+                    commands can change files even without edit tools, so those
+                    runs always save a checkpoint first. Sensitive remote
+                    operations require explicit task authorization and
+                    credentials; skills do not grant them.
                   </p>
                   {compatibility.length > 0 && (
                     <div className="org-issues" role="status">

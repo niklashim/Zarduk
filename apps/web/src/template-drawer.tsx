@@ -10,6 +10,10 @@ import {
 } from "../../../packages/shared/src/agency.js";
 import { studioRequest } from "./director.js";
 import {
+  permissionMode,
+  permissionModeLabels,
+} from "../../../packages/shared/src/permissions.js";
+import {
   fitForTokens,
   type ProfileFit as Fit,
 } from "../../../packages/shared/src/local-agents.js";
@@ -112,7 +116,7 @@ export function TemplateDrawer({
         },
       );
       setNotice(
-        `Added ${template.name} to ${room.name} · ${instance.permissions.workspace === "edit" ? "can edit the workspace" : "read-only"}. No task started.`,
+        `Added ${template.name} to ${room.name} · ${permissionModeLabels[permissionMode(instance.permissions)].toLowerCase()}. No task started.`,
       );
       onChanged();
       if (guided) onGuidedAdd?.(roomId);

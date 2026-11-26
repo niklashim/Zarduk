@@ -275,7 +275,17 @@ export interface AgentDefinition {
   instructions: string;
   source: string;
   discovered: boolean;
+  /**
+   * True when runs cannot change the workspace (no edit tools and no shell).
+   * "Read + run commands" agents are not read-only: see `access`.
+   */
   readOnly: boolean;
+  /** Owner-facing access level; see permissionMode in organization.ts. */
+  access?: "read" | "commands" | "edit" | "edit-restricted";
+  /** Coordinator or specialist; derived from the stored legacy baseRole. */
+  kind?: "coordinator" | "specialist";
+  /** Display label from the discipline ("Engineering", "Coordinator", …). */
+  roleLabel?: string;
   name?: string;
   specialty?: string;
   accent?: string;

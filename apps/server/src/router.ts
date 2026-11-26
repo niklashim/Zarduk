@@ -7,6 +7,7 @@ import { ndjson } from "./ndjson.js";
 import { inference } from "./inference.js";
 import {
   canonicalDev,
+  isCoordinator,
   legacyDevMap,
 } from "../../../packages/shared/src/devs.js";
 import type {
@@ -62,7 +63,7 @@ export async function classify(
   approvedManagerModel?: string,
   local = false,
 ): Promise<RoutingDecision> {
-  const eligible = agents.filter((a) => a.baseRole !== "dev_manager");
+  const eligible = agents.filter((a) => !isCoordinator(a));
   if (!eligible.length)
     throw Object.assign(
       Error(

@@ -8,6 +8,7 @@ import {
 } from "../apps/server/src/organization.js";
 import { createStudio } from "../apps/server/src/studios.js";
 import { godotStudioTeam } from "../packages/shared/src/studio-presets.js";
+import { permissionMode } from "../packages/shared/src/organization.js";
 
 let store: Store;
 beforeEach(() => {
@@ -104,14 +105,22 @@ it("requires authorized scope and explicit project-tool consent; empty rooms nee
       approveWorkspaceEdits: true,
     }),
   );
+  const templates = organization(store).templates;
+  const access = (role: string) =>
+    coding.instances
+      .filter(
+        (a) => templates.find((t) => t.id === a.templateId)?.baseRole === role,
+      )
+      .map((a) => permissionMode(a.permissions));
+  // Coordinators never execute; the QA profile reads and runs commands only.
+  expect(access("dev_manager")).toEqual(["read"]);
+  expect(access("dev_qa")).toEqual(["commands"]);
   expect(
-    coding.instances.every(
-      (a) =>
-        a.permissions.workspace === "edit" &&
-        a.permissions.tools === "project" &&
-        !a.permissions.sensitive.length,
-    ),
-  ).toBe(true);
+    coding.instances.filter((a) => permissionMode(a.permissions) === "edit"),
+  ).toHaveLength(7);
+  expect(coding.instances.every((a) => !a.permissions.sensitive.length)).toBe(
+    true,
+  );
 });
 it("missing profiles and persistence failure leave no partial rooms, agents or template forks", () => {
   const before = organization(store);
@@ -169,7 +178,8 @@ it("the general starting team adds a coordinator, a developer and QA using compa
     workspace: "edit",
     tools: "project",
   });
-  expect(qa.permissions).toMatchObject({ workspace: "edit", tools: "project" });
+  // QA runs tests and builds but gets no edit tools.
+  expect(qa.permissions).toMatchObject({ workspace: "read", tools: "project" });
   for (const a of room.instances)
     expect(
       templates.find((t) => t.id === a.templateId)!.instructions.length,

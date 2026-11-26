@@ -1,3 +1,4 @@
+import { isCoordinator } from "../../../packages/shared/src/devs.js";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Store } from "./store.js";
@@ -64,7 +65,7 @@ function prepare(store: Store, raw: unknown) {
         ...instance.skillIds.filter((id) => !previous.skillIds.includes(id)),
       ]),
     ];
-    const coordinator = previous.baseRole === "dev_manager";
+    const coordinator = isCoordinator(previous);
     const suffix = coordinator
       ? "\nCoordinate using the configured free Project Manager. Read enabled room agent profiles and delegate; do not execute, self-assign specialist work, approve costs or claim unavailable integrations.\n"
       : "";

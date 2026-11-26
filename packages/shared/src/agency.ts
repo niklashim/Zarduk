@@ -87,6 +87,57 @@ export const agencyCategories: Record<
 };
 export const agencyCategoryLabel = (category: string) =>
   agencyCategories[category]?.label || category;
+const disciplineAccents: Record<string, string> = {
+  local: "#8fb4e8",
+  tiny: "#9fc7b0",
+  academic: "#d6b37a",
+  design: "#f093c6",
+  engineering: "#efbc72",
+  finance: "#86c98f",
+  "game-development": "#71d6bd",
+  gis: "#7fc4a4",
+  healthcare: "#e89a9a",
+  marketing: "#f2a36b",
+  "paid-media": "#e6c35c",
+  product: "#b7a4f0",
+  "project-management": "#c5a0ff",
+  research: "#8cc6e8",
+  sales: "#f2d77d",
+  security: "#e8857a",
+  "spatial-computing": "#a0d8f0",
+  specialized: "#c9b28f",
+  support: "#9ad0c2",
+  testing: "#8cbbf8",
+};
+/**
+ * Accent for an agent, from its discipline rather than its stored legacy role.
+ * Unknown disciplines get a stable colour from their name.
+ */
+export function disciplineAccent(
+  agent: { baseRole?: string | null; discipline?: string | null },
+  fallback = "#a786d6",
+) {
+  if (isCoordinator(agent)) return coordinatorAccent;
+  const d = (agent.discipline || "").toLowerCase().replace(/\s+/g, "-");
+  if (disciplineAccents[d]) return disciplineAccents[d];
+  if (!d) return fallback;
+  let hash = 0;
+  for (const c of d) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+  return Object.values(disciplineAccents)[
+    hash % Object.values(disciplineAccents).length
+  ];
+}
+/** "Coordinator", or the discipline label ("Engineering", "Testing", …). */
+export function agentRoleLabel(agent: {
+  baseRole?: string | null;
+  discipline?: string | null;
+}) {
+  if (isCoordinator(agent)) return "Coordinator";
+  return agent.discipline
+    ? agencyCategoryLabel(agent.discipline)
+    : "Specialist";
+}
+import { coordinatorAccent, isCoordinator } from "./devs.js";
 import type { AgentTemplate, AgentInstance } from "./organization.js";
 export function currentLibraryTemplates(
   templates: AgentTemplate[],

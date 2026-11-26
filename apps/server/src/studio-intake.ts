@@ -1,3 +1,7 @@
+import {
+  isCoordinator,
+  storedRoleFor,
+} from "../../../packages/shared/src/devs.js";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { config } from "./config.js";
@@ -81,8 +85,7 @@ export function roomManager(store: Store, roomId: string) {
       a.departmentId === roomId &&
       a.enabled &&
       !a.removedAt &&
-      org.templates.find((t) => t.id === a.templateId)?.baseRole ===
-        "dev_manager",
+      isCoordinator(org.templates.find((t) => t.id === a.templateId)),
   );
 }
 
@@ -233,7 +236,7 @@ export class StudioIntake {
       if (
         instance.departmentId !== room.id ||
         !instance.permissions.projectIds.includes(input.projectId) ||
-        template.baseRole === "dev_manager"
+        isCoordinator(template)
       )
         fail("Choose an eligible specialist in this room and workspace", 409);
       const issues = skillCompatibility(this.store, instance);
@@ -326,7 +329,7 @@ export class StudioIntake {
           saved?.routing?.provider ??
           (input.executionMode === "local" ? "local" : "cloud"),
         agentInstanceId: input.specialistId || managerId,
-        agentId: managerId ? "dev_manager" : undefined,
+        agentId: managerId ? storedRoleFor.coordinator : undefined,
         checkpoint: true,
         risk: riskyOperation(input.prompt) ? "high" : "low",
       },
@@ -627,7 +630,7 @@ export class StudioIntake {
       );
       if (snapshot.departmentId !== task.departmentId)
         fail("The assigned specialist is no longer in this studio", 409);
-      if (snapshot.baseRole === "dev_manager")
+      if (isCoordinator(snapshot))
         fail("The Project Manager must delegate to a specialist", 409);
       const a = agentInstance(this.store, snapshot.instanceId).instance;
       const model = a.preferredModel || config.opencodeModel;

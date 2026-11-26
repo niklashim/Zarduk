@@ -3,6 +3,10 @@ import type { AgentTemplate } from "../../../packages/shared/src/organization.js
 import { terminal } from "../../../packages/shared/src/types.js";
 import { config } from "./config.js";
 import { organization } from "./organization.js";
+import {
+  isCoordinator,
+  storedRoleFor,
+} from "../../../packages/shared/src/devs.js";
 import type { Store } from "./store.js";
 import {
   LOCAL_AGENT_VERSION,
@@ -35,7 +39,7 @@ export function installLocalAgents(store: Store) {
           a.coordinator && discipline === "local"
             ? "local_manager"
             : "local_" + a.key,
-        baseRole: a.coordinator ? "dev_manager" : "dev_gameplay",
+        baseRole: storedRoleFor[a.coordinator ? "coordinator" : "specialist"],
         specialty: a.specialty,
         instructions: a.instructions,
         version,
@@ -75,7 +79,7 @@ export function installAgencyLibrary(store: Store) {
       const coordinator = path === managerPath;
       const template: AgentTemplate = {
         ...body,
-        baseRole: coordinator ? "dev_manager" : "dev_gameplay",
+        baseRole: storedRoleFor[coordinator ? "coordinator" : "specialist"],
         role: coordinator
           ? "studio_manager"
           : "profile_" + profile.id.slice(7, 27),
@@ -98,7 +102,7 @@ export function installAgencyLibrary(store: Store) {
       if (coordinator) {
         // Earlier imports treated every profile as a specialist. Keep those bindings immutable.
         manager =
-          previous && previous.baseRole !== "dev_manager"
+          previous && !isCoordinator(previous)
             ? { ...template, id: "coordinator_" + template.id, retired: true }
             : previous || template;
       }

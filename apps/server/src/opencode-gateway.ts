@@ -27,6 +27,10 @@ import { writeGuidance } from "./project-guidance.js";
 import { pinContext, pinnedContext, runtimeModel } from "./context-models.js";
 import { fitRoleProfile, reviewedTaskMaxChars } from "./specialist-context.js";
 import { redactSecrets } from "../../../packages/shared/src/secrets.js";
+import {
+  canEditFiles,
+  mayChangeWorkspace,
+} from "../../../packages/shared/src/organization.js";
 
 const token = config.workerTokenDir
   ? initializeWorkerToken(config.workerTokenDir)
@@ -751,9 +755,11 @@ app.post("/runs", async (q, r) => {
   const project = config.projects.find((p) => p.id === input.projectId);
   if (!project || !input.assignment.permissions.projectIds.includes(project.id))
     throw Object.assign(Error("Workspace not authorized"), { status: 403 });
+  // Writable runs: edit permission, or shell ("read + run commands"). Both can
+  // change files, so both need checkpoint consent.
   if (
     !input.assignment.readOnly &&
-    (!input.checkpoint || input.assignment.permissions.workspace !== "edit")
+    (!input.checkpoint || !mayChangeWorkspace(input.assignment.permissions))
   )
     throw Object.assign(
       Error(
@@ -858,6 +864,7 @@ app.post("/runs", async (q, r) => {
       input.assignment.permissions.tools,
       denied,
       publicUrls,
+      canEditFiles(input.assignment.permissions),
     );
     const session = (
       await oc("/api/session", {

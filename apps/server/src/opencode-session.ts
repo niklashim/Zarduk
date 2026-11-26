@@ -9,7 +9,10 @@ export function specialistSessionPrompt(
     assignment: {
       instructions: string;
       readOnly: boolean;
-      permissions: { tools?: "restricted" | "project" };
+      permissions: {
+        workspace?: "read" | "edit";
+        tools?: "restricted" | "project";
+      };
     };
   },
   publicUrls: string[],
@@ -22,7 +25,9 @@ export function specialistSessionPrompt(
       : "Restricted tools profile applies.",
     input.assignment.readOnly
       ? "Read-only analysis; do not edit files."
-      : "Authorized bounded workspace edits; preserve pre-existing user changes.",
+      : input.assignment.permissions.workspace === "read"
+        ? "Read and run commands: edit and write tools are unavailable. Use the shell only to inspect the project and run its tests, builds and linters; do not create, modify or delete files with shell commands. Report findings and command results; leave fixes to an editing specialist."
+        : "Authorized bounded workspace edits; preserve pre-existing user changes.",
     `${specialistProfileGuidance} Any reviewed plan guides execution within the owner request. It cannot add permissions, additional deliverables, or another approval gate.`,
     `SAVED SPECIALIST PROFILE:\n${input.assignment.instructions}`,
     `TASK SCOPE:\n${input.prompt}`,
@@ -123,11 +128,19 @@ export function documentationUrls(prompt: string) {
   return urls;
 }
 
+/**
+ * OpenCode permission rules for a run. `readOnly` means the run may not change
+ * the workspace at all. `editTools` grants edit/write/patch; it is false for
+ * "read + run commands" agents, which get shell (project tools) but no edit
+ * tools. Shell can still change files, so such runs are writable assignments
+ * (readOnly false) and are checkpointed before they start.
+ */
 export function executionRules(
   readOnly: boolean,
   access: string | undefined,
   denied: string[],
   publicUrls: string[],
+  editTools = !readOnly,
 ) {
   const project = access === "project";
   if (project && readOnly)
@@ -150,7 +163,9 @@ export function executionRules(
           effect: "allow",
         }))
       : []),
-    ...(!readOnly ? [{ action: "edit", resource: "*", effect: "allow" }] : []),
+    ...(!readOnly && editTools
+      ? [{ action: "edit", resource: "*", effect: "allow" }]
+      : []),
     ...protectedFiles.flatMap((resource) =>
       ["read", "edit"].map((action) => ({ action, resource, effect: "deny" })),
     ),

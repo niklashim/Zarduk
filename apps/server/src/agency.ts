@@ -1,3 +1,4 @@
+import { storedRoleFor } from "../../../packages/shared/src/devs.js";
 import { createHash } from "node:crypto";
 import {
   templateSchema,
@@ -169,7 +170,7 @@ export function parseAgencyProfile(
     id: `agency_${sha256.slice(0, 24)}`,
     name: fields.name,
     role: `profile_${sha256.slice(0, 20)}`,
-    baseRole: "dev_gameplay",
+    baseRole: storedRoleFor.specialist,
     specialty: fields.description,
     instructions: match[2].trim(),
     version: `${revision}:${sha256.slice(0, 12)}`,

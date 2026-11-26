@@ -6,11 +6,16 @@ import { organization, fail, newId, saveInstance } from "./organization.js";
 import { godotStudioTeam } from "../../../packages/shared/src/studio-presets.js";
 import { currentLibraryTemplates } from "../../../packages/shared/src/agency.js";
 import {
+  defaultRoomPermissions,
   generalStudioTeam,
   localAgentTemplateId,
   localAgents,
 } from "../../../packages/shared/src/local-agents.js";
 import { installLocalAgents } from "./bundled-agency.js";
+import {
+  isCoordinator,
+  storedRoleFor,
+} from "../../../packages/shared/src/devs.js";
 import {
   templateSchema,
   type AgentInstance,
@@ -126,7 +131,7 @@ export function createStudio(
         instructions:
           source.instructions +
           `\n\n## Selected studio project\nFollow the owner's selected project and task, its actual Godot version and existing instructions. Examples, success targets and memory in this profile are guidance, not achieved results or installed capabilities. Use only configured tools and approved scope. Do not access secrets, contact others, deploy or incur costs without explicit authorization. External image/audio generation and Godot validation require available configured tools; never simulate their results.\n` +
-          (role === "dev_manager"
+          (isCoordinator({ baseRole: role })
             ? "Coordinate through the configured Project Manager model. Read enabled room profiles and delegate to specialists; never self-assign execution or approve cloud costs.\n"
             : ""),
         createdAt: now,
@@ -145,8 +150,7 @@ export function createStudio(
         executionTool: "opencode",
         permissions: {
           projectIds: [room.projectId],
-          workspace: projectTools ? "edit" : "read",
-          tools: input.executionAccess,
+          ...defaultRoomPermissions(template, input.executionAccess),
           sensitive: [],
         },
         createdAt: now,
@@ -156,8 +160,15 @@ export function createStudio(
     }
     for (const key of localTeam) {
       const agent = localAgents.find((a) => a.key === key)!;
-      // The coordinator never executes, so it never needs edit access.
-      const edits = projectTools && !agent.coordinator;
+      // Coordinators never execute; QA and reviewers read and run commands.
+      const access = defaultRoomPermissions(
+        {
+          id: localAgentTemplateId(key),
+          baseRole:
+            storedRoleFor[agent.coordinator ? "coordinator" : "specialist"],
+        },
+        input.executionAccess,
+      );
       const a: AgentInstance = {
         id: newId("agent"),
         templateId: localAgentTemplateId(key),
@@ -171,14 +182,15 @@ export function createStudio(
         executionTool: "opencode",
         permissions: {
           projectIds: [room.projectId],
-          workspace: edits ? "edit" : "read",
-          tools: edits ? "project" : "restricted",
+          ...access,
           sensitive: [],
         },
         createdAt: now,
         updatedAt: now,
       };
-      instances.push(saveInstance(store, a, edits).instance);
+      instances.push(
+        saveInstance(store, a, access.tools === "project").instance,
+      );
     }
     const result = { department: room, instances };
     store.saveRecord("studio_creation", {

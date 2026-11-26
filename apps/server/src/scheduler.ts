@@ -2,6 +2,10 @@ import { config } from "./config.js";
 import type { Store } from "./store.js";
 import type { Task } from "../../../packages/shared/src/types.js";
 import { agentInstance, skillCompatibility, fail } from "./organization.js";
+import {
+  canEditFiles,
+  mayChangeWorkspace,
+} from "../../../packages/shared/src/organization.js";
 import { contextVariantName, runtimeModel } from "./context-models.js";
 export const defaultSchedulerPolicy = {
   concurrency: 1,
@@ -101,7 +105,10 @@ export async function admission(
   const { instance: a } = agentInstance(store, task.assignment.instanceId);
   if (!a.permissions.projectIds.includes(task.projectId))
     fail("Workspace authorization was revoked", 403);
-  if (!task.assignment.readOnly && a.permissions.workspace !== "edit")
+  if (
+    (!task.assignment.readOnly && !mayChangeWorkspace(a.permissions)) ||
+    (canEditFiles(task.assignment.permissions) && !canEditFiles(a.permissions))
+  )
     fail(
       "Workspace edit permission was revoked; create a reviewed read-only task",
       403,

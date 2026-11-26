@@ -220,6 +220,7 @@ export class TaskManager {
             : "OpenCode coding",
       {
         allowsChat: task.provider === "cloud" || task.executionTool === "godot",
+        cloud: task.provider === "cloud",
       },
     );
     this.currentRun = (

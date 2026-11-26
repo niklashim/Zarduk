@@ -542,7 +542,7 @@ export class StudioIntake {
     // known (tagged or saved routing): that step needs no inference, and it
     // lets the owner review and pre-approve the next task during a long run.
     const task = this.store.nextIntake([...this.waitingUntil.keys()], {
-      routedOnly: inference.busy,
+      routedOnly: inference.localBusy,
     });
     if (!task) return;
     const controller = new AbortController();

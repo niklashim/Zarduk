@@ -499,7 +499,7 @@ export class StudioEpics {
         }
       });
     }
-    if (!next || inference.busy) return;
+    if (!next || inference.localBusy) return;
     const epic = next;
     const controller = new AbortController();
     this.active = controller;

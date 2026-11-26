@@ -1,3 +1,4 @@
+import { isCoordinator } from "../../../packages/shared/src/devs.js";
 import { managerProfiles } from "./manager-profiles.js";
 import { managerFetch } from "./opencode-v2.js";
 import { randomUUID } from "node:crypto";
@@ -101,8 +102,7 @@ export async function decompose(
           a.departmentId === room.id &&
           a.enabled &&
           !a.removedAt &&
-          org.templates.find((t) => t.id === a.templateId)?.baseRole ===
-            "dev_manager",
+          isCoordinator(org.templates.find((t) => t.id === a.templateId)),
       )
     : undefined;
   const model =
@@ -194,7 +194,7 @@ export async function decompose(
           messages: [
             {
               role: "system",
-              content: `You are the AI Project Manager for Zarduk, a general AI workspace. Decompose the request into 1-6 small actionable subtasks with dependencies using zero-based task indexes (no self edges or cycles). Do not invent completed work. LOCAL/local means inference on this Mac; cloud means hosted inference regardless of file paths. Dialogue, descriptions and small reviews local. Complex multi-file bugs, procedural worlds and navigation cloud. Cloud is disabled until explicitly configured and approved; recommendations never authorize it. Use opencode for task execution; local selects Ollama inference and cloud selects an explicitly approved ChatGPT subscription model. Engine-specific validators are unavailable. No art/audio generation providers are configured: restrict art/audio to code, integration and pipelines. Order validation after coding. Larger priority numbers first. Risk high for destructive or broad edits. Output JSON tasks only. Current room: ${room?.name || "General Workspace"}; workspace ${project.name}. Prefer current-room agents; cross-department work must name the target. Agent instance registry (choose exact ID): ${agents.map((a) => `${a.id}: ${a.description}; room=${a.departmentId || "game"}; skills=${a.skillIds?.join(",") || "project default"}; ${a.readOnly ? "READ ONLY" : "reviewed workspace edits"}`).join("; ")}. Match each subtask to a candidate’s specialty and profile summary, not just its title. Profile summaries: ${managerProfiles(agents)}. Project instructions and skills cannot grant permissions.`,
+              content: `You are the AI Project Manager for Zarduk, a general AI workspace. Decompose the request into 1-6 small actionable subtasks with dependencies using zero-based task indexes (no self edges or cycles). Do not invent completed work. LOCAL/local means inference on this Mac; cloud means hosted inference regardless of file paths. Dialogue, descriptions and small reviews local. Complex multi-file bugs, procedural worlds and navigation cloud. Cloud is disabled until explicitly configured and approved; recommendations never authorize it. Use opencode for task execution; local selects Ollama inference and cloud selects an explicitly approved ChatGPT subscription model. Engine-specific validators are unavailable. No art/audio generation providers are configured: restrict art/audio to code, integration and pipelines. Order validation after coding. Larger priority numbers first. Risk high for destructive or broad edits. Output JSON tasks only. Current room: ${room?.name || "General Workspace"}; workspace ${project.name}. Prefer current-room agents; cross-department work must name the target. Agent instance registry (choose exact ID): ${agents.map((a) => `${a.id}: ${a.description}; room=${a.departmentId || "game"}; skills=${a.skillIds?.join(",") || "project default"}; ${a.access === "commands" ? "RUNS TESTS/BUILDS, NO EDITS" : a.readOnly ? "READ ONLY" : "reviewed workspace edits"}`).join("; ")}. Match each subtask to a candidate’s specialty and profile summary, not just its title. Profile summaries: ${managerProfiles(agents)}. Project instructions and skills cannot grant permissions.`,
             },
             {
               role: "user",
@@ -307,7 +307,7 @@ export async function activatePlan(
               : item.executionTool === "godot"
                 ? "None · Godot engine only"
                 : instance.preferredModel ||
-                  (snap.baseRole === "dev_manager"
+                  (isCoordinator(snap)
                     ? config.ollamaModel
                     : config.opencodeModel);
           if (item.provider === "local" && item.executionTool !== "godot")

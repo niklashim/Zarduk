@@ -10,6 +10,11 @@ export type LocalAgent = {
   specialty: string;
   coordinator?: boolean;
   /**
+   * Verifiers (QA, reviewers) default to "read + run commands" in rooms with
+   * project tools: they run tests and linters but get no edit tools.
+   */
+  verifier?: boolean;
+  /**
    * The full library profile (Agency Agents path) this compact agent stands in
    * for. Lets a room swap between the two when moving between local and cloud.
    */
@@ -69,6 +74,7 @@ ${report}`,
     key: "qa_tester",
     counterpart: "testing/testing-evidence-collector.md",
     name: "QA Tester",
+    verifier: true,
     specialty:
       "Verifies changes: runs tests, reproduces bugs and reports evidence of what works and what doesn't",
     instructions: `# QA Tester (local edition)
@@ -79,7 +85,7 @@ You verify work; you don't implement features.
 1. Read the task and the change you're checking. Write down what "working" means as 3–6 concrete checks.
 2. Run the project's tests and any check that exercises the change. Reproduce reported bugs step by step.
 3. For each check record: pass/fail, the command or steps, and the relevant output.
-4. Only make small fixes to tests themselves when they are clearly wrong, and say so.
+4. Don't change code to make checks pass. If you can edit files, only fix tests that are clearly wrong, and say so.
 
 ${limits}
 
@@ -90,6 +96,7 @@ List each check with pass/fail and evidence, then a one-line verdict: verified, 
     key: "code_reviewer",
     counterpart: "engineering/engineering-code-reviewer.md",
     name: "Code Reviewer",
+    verifier: true,
     specialty:
       "Reviews changes for bugs, security issues and maintainability without editing code",
     instructions: `# Code Reviewer (local edition)
@@ -209,6 +216,7 @@ ${report}`,
     key: "security_reviewer",
     counterpart: "security/security-appsec-engineer.md",
     name: "Security Reviewer",
+    verifier: true,
     specialty:
       "Audits code and configuration for vulnerabilities and leaked secrets without editing",
     instructions: `# Security Reviewer (local edition)
@@ -469,3 +477,43 @@ export function fitForTokens(tokens: number) {
         ? { tokens, fit: "local16k" as const, label: "Local · 16K" }
         : { tokens, fit: "large" as const, label: "Large · 32K+ or Cloud" };
 }
+
+const verifierCounterparts = new Set(
+  localAgents.filter((a) => a.verifier).map((a) => a.counterpart),
+);
+const verifierDisciplines = new Set(["testing", "security"]);
+/** QA, review and security agents: compact verifiers and their library kin. */
+export function isVerifier(template: {
+  id: string;
+  discipline?: string;
+  source?: { path: string };
+}) {
+  return (
+    localAgents.some(
+      (a) => a.verifier && localAgentTemplateId(a.key) === template.id,
+    ) ||
+    verifierDisciplines.has(template.discipline || "") ||
+    verifierCounterparts.has(template.source?.path)
+  );
+}
+/**
+ * Default access for an agent added to a room. Restricted rooms get read-only
+ * agents; in rooms with project tools coordinators stay read-only (they never
+ * execute), verifiers read and run commands, everyone else can also edit.
+ */
+export function defaultRoomPermissions(
+  template: {
+    id: string;
+    baseRole?: string;
+    discipline?: string;
+    source?: { path: string };
+  },
+  executionAccess?: "restricted" | "project",
+): { workspace: "read" | "edit"; tools: "restricted" | "project" } {
+  if (executionAccess !== "project" || isCoordinator(template))
+    return { workspace: "read", tools: "restricted" };
+  return isVerifier(template)
+    ? { workspace: "read", tools: "project" }
+    : { workspace: "edit", tools: "project" };
+}
+import { isCoordinator } from "./devs.js";

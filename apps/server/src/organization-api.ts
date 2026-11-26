@@ -1,3 +1,5 @@
+import { isCoordinator } from "../../../packages/shared/src/devs.js";
+import { defaultRoomPermissions } from "../../../packages/shared/src/local-agents.js";
 import { installAgencyLibrary } from "./bundled-agency.js";
 import type { Express } from "express";
 import { StudioIntake, studioRequestInput } from "./studio-intake.js";
@@ -365,8 +367,7 @@ export function organizationApi(
       executionTool: room.executionAccess === "project" ? "opencode" : "ollama",
       permissions: {
         projectIds: [room.projectId],
-        workspace: room.executionAccess === "project" ? "edit" : "read",
-        tools: room.executionAccess === "project" ? "project" : "restricted",
+        ...defaultRoomPermissions(template, room.executionAccess),
         sensitive: [],
       },
       createdAt: now,
@@ -598,9 +599,7 @@ export function organizationApi(
           a.executionTool === "godot" ||
           installed.includes(
             a.preferredModel ||
-              (d.baseRole === "dev_manager"
-                ? config.ollamaModel
-                : config.opencodeModel),
+              (isCoordinator(d) ? config.ollamaModel : config.opencodeModel),
           )) &&
         (input.executionMode !== "local" || a.executionTool !== "codex") &&
         !skillCompatibility(store, a).length &&
@@ -612,13 +611,12 @@ export function organizationApi(
       fail("No compatible enabled agents are available", 409);
     const profiles = candidates.map((a) => ({
       ...a,
-      description: `${a.description}; department=${a.departmentId}; workspace=${org.departments.find((d) => d.id === a.departmentId)?.projectId}; skills=${a.skillIds?.join(",") || "none"}; tool=${org.instances.find((i) => i.id === a.id)?.executionTool}; ${a.readOnly ? "read-only; no edits" : "bounded workspace edits"}`,
+      description: `${a.description}; department=${a.departmentId}; workspace=${org.departments.find((d) => d.id === a.departmentId)?.projectId}; skills=${a.skillIds?.join(",") || "none"}; tool=${org.instances.find((i) => i.id === a.id)?.executionTool}; ${a.access === "commands" ? "runs tests/builds; no edits" : a.readOnly ? "read-only; no edits" : "bounded workspace edits"}`,
     }));
     const pm = org.instances.find(
       (a) =>
         a.departmentId === room.id &&
-        org.templates.find((t) => t.id === a.templateId)?.baseRole ===
-          "dev_manager" &&
+        isCoordinator(org.templates.find((t) => t.id === a.templateId)) &&
         a.enabled &&
         !a.removedAt,
     );

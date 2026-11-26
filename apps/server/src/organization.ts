@@ -6,10 +6,21 @@ import { fitProfile } from "./specialist-context.js";
 import { discoverAgents } from "./agents.js";
 import { readFile, lstat } from "node:fs/promises";
 import path from "node:path";
-import { devRoles, type DevId } from "../../../packages/shared/src/devs.js";
+import {
+  agentKind,
+  devRoles,
+  isCoordinator,
+  type DevId,
+} from "../../../packages/shared/src/devs.js";
+import {
+  agentRoleLabel,
+  disciplineAccent,
+} from "../../../packages/shared/src/agency.js";
 import {
   instanceSchema,
   departmentOf,
+  mayChangeWorkspace,
+  permissionMode,
   type AgentInstance,
   type AgentTemplate,
   type AgentSkill,
@@ -442,7 +453,9 @@ export async function instanceDefinition(
     (p) => p.id === (projectId || room.projectId),
   );
   const source =
-    project && t.role === t.baseRole
+    // Archived Godot setup only: built-in role templates merge the project's
+    // AGENTS.md table and agent_setup/agents/*.toml role files.
+    config.legacyGodot && project && t.role === t.baseRole
       ? (await discoverAgents(project)).find((d) => d.id === t.baseRole)
       : undefined;
   const workspaceGuidance =
@@ -477,8 +490,13 @@ export async function instanceDefinition(
     profileMarkdown: redactSecrets(t.instructions),
     description: t.specialty,
     specialty: t.specialty,
-    accent: devRoles.find((r) => r.id === t.baseRole)?.accent || room.accent,
-    readOnly: a.permissions.workspace !== "edit",
+    accent: config.legacyGodot
+      ? devRoles.find((r) => r.id === t.baseRole)?.accent || room.accent
+      : disciplineAccent(t, room.accent),
+    kind: agentKind(t),
+    roleLabel: agentRoleLabel(t),
+    access: permissionMode(a.permissions),
+    readOnly: !mayChangeWorkspace(a.permissions),
     instructions: (() => {
       // Project guidance and skills first, the generic role profile last, so
       // a long profile can never push the project's own rules out.
@@ -584,7 +602,7 @@ export async function assignment(
     departmentName: room.name,
     skillIds: [...a.skillIds],
     instructions: definition.instructions,
-    readOnly: a.permissions.workspace !== "edit",
+    readOnly: !mayChangeWorkspace(a.permissions),
     permissions: structuredClone(a.permissions),
   };
 }
@@ -674,9 +692,7 @@ export async function createInstanceTask(
         ? "None · Godot engine only"
         : input.model ||
           instance.preferredModel ||
-          (a.baseRole === "dev_manager"
-            ? config.ollamaModel
-            : config.opencodeModel);
+          (isCoordinator(a) ? config.ollamaModel : config.opencodeModel);
   if (provider === "local" && executionTool !== "godot")
     await requireModel(model);
   if (
@@ -757,11 +773,9 @@ export function saveInstance(
       403,
     );
   const old = org.instances.find((i) => i.id === a.id);
-  if (a.permissions.tools === "project" && a.permissions.workspace !== "edit")
-    fail(
-      "Project tools include shell and require workspace edit permission",
-      403,
-    );
+  // tools "project" with workspace "read" is "read + run commands": shell but
+  // no edit tools. Shell can still change files, so it needs the same owner
+  // consent as edits, and its runs are writable assignments (checkpointed).
   if (
     a.permissions.tools === "project" &&
     old?.permissions.tools !== "project" &&

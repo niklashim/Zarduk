@@ -95,6 +95,7 @@ export const instanceSchema = z
   })
   .strict();
 export type AgentInstance = z.infer<typeof instanceSchema>;
+export * from "./permissions.js";
 export const skillSchema = z
   .object({
     id,

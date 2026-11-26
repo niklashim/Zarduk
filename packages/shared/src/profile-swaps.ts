@@ -1,3 +1,4 @@
+import { isCoordinator } from "./devs.js";
 import type { AgentTemplate } from "./organization.js";
 import {
   compactByDiscipline,
@@ -24,7 +25,7 @@ export function swapTarget(
   direction: SwapDirection,
   templates: AgentTemplate[],
 ): AgentTemplate | undefined {
-  const coordinator = current.baseRole === "dev_manager";
+  const coordinator = isCoordinator(current);
   const byId = (id: string) => templates.find((t) => t.id === id && !t.retired);
   if (direction === "local") {
     if (current.discipline === "local") return undefined;
@@ -36,9 +37,7 @@ export function swapTarget(
       ? "project_manager"
       : (twin?.key ?? compactByDiscipline[current.discipline]);
     const target = key ? byId(localAgentTemplateId(key)) : undefined;
-    return target && (target.baseRole === "dev_manager") === coordinator
-      ? target
-      : undefined;
+    return target && isCoordinator(target) === coordinator ? target : undefined;
   }
   if (current.discipline !== "local") return undefined;
   const path = localAgents.find(
@@ -52,7 +51,7 @@ export function swapTarget(
         !t.retired &&
         t.id.startsWith("agency_") &&
         t.source?.path === path &&
-        (t.baseRole === "dev_manager") === coordinator,
+        isCoordinator(t) === coordinator,
     )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 }

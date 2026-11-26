@@ -1,3 +1,4 @@
+import { isCoordinator } from "../../../packages/shared/src/devs.js";
 import type { AgentDefinition } from "../../../packages/shared/src/types.js";
 import { redactSecrets } from "../../../packages/shared/src/secrets.js";
 
@@ -42,9 +43,14 @@ export function managerProfiles(agents: AgentDefinition[]) {
           name: a.name,
           department: a.departmentId,
           workspace: a.workspaceId,
-          coordinationOnly: a.baseRole === "dev_manager",
+          coordinationOnly: isCoordinator(a),
           specialty: a.specialty || a.description,
-          access: a.readOnly ? "read-only" : "can edit",
+          access:
+            a.access === "commands"
+              ? "read and run commands (tests, builds); no edits"
+              : a.readOnly
+                ? "read-only"
+                : "can edit",
           skills: a.skillIds || [],
           capabilities: a.capabilities,
           profileSummary: profileSummary(

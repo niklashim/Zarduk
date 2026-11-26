@@ -89,3 +89,25 @@ export function projectRoles(id: string): DevId[] {
     ? ["dev_art", "dev_audio"]
     : [canonicalDev(id)];
 }
+
+/**
+ * What an agent does, independent of the archived Godot role it is stored
+ * under. `baseRole` stays in saved data for compatibility (existing databases
+ * hold these values), but outside the legacy Godot setup only one distinction
+ * matters: coordinators plan and delegate, specialists execute.
+ */
+export type AgentKind = "coordinator" | "specialist";
+/** Stored `baseRole` for each kind on new templates (legacy enum values). */
+export const storedRoleFor: Record<AgentKind, DevId> = {
+  coordinator: "dev_manager",
+  specialist: "dev_gameplay",
+};
+type HasRole = { baseRole?: string | null } | null | undefined;
+export function agentKind(agent: HasRole): AgentKind {
+  return agent?.baseRole === "dev_manager" ? "coordinator" : "specialist";
+}
+export function isCoordinator(agent: HasRole) {
+  return agentKind(agent) === "coordinator";
+}
+/** Accent shared by every coordinator, legacy or not. */
+export const coordinatorAccent = "#c5a0ff";

@@ -1,3 +1,7 @@
+import {
+  isCoordinator,
+  storedRoleFor,
+} from "../../../packages/shared/src/devs.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { config } from "./config.js";
@@ -195,7 +199,7 @@ export class StudioEpics {
           executionMode: input.executionMode,
           provider: "local",
           agentInstanceId: pm?.id,
-          agentId: pm ? "dev_manager" : undefined,
+          agentId: pm ? storedRoleFor.coordinator : undefined,
           epic: {
             requestId: input.requestId,
             phase: "queued",
@@ -657,7 +661,7 @@ export class StudioEpics {
         .map((instance) => [instance.id, instance]),
     );
     const specialists = definitions.filter(
-      (agent) => agent.baseRole !== "dev_manager" && eligible.has(agent.id),
+      (agent) => !isCoordinator(agent) && eligible.has(agent.id),
     );
     if (!specialists.length)
       fail(

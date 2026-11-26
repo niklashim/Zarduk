@@ -76,10 +76,19 @@ export async function discoverProjectAgents(
 }
 
 import { devRoles, projectRoles } from "../../../packages/shared/src/devs.js";
+import { config } from "./config.js";
+/**
+ * The seven archived Godot roles as executor slots. Only the legacy Godot
+ * setup (LEGACY_GODOT=true) maps a project's AGENTS.md specialist table and
+ * agent_setup/agents/*.toml files onto them; other installs use AGENTS.md as
+ * plain project guidance (see instanceDefinition) and saved agent profiles.
+ */
 export async function discoverAgents(
   project: Project,
 ): Promise<AgentDefinition[]> {
-  const projectAgents = await discoverProjectAgents(project);
+  const projectAgents = config.legacyGodot
+    ? await discoverProjectAgents(project)
+    : [];
   return devRoles.map((role) => {
     const matches = projectAgents.filter((a) =>
       projectRoles(a.id).includes(role.id),

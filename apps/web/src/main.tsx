@@ -17,6 +17,7 @@ import { applyTheme, notifyOwner } from "./preferences.js";
 import { SettingsPanel } from "./settings-panel.js";
 import { ProfileSwapNotice } from "./profile-swap-notice.js";
 import { HoverTips } from "./hover-tips.js";
+import { SetupCheck } from "./setup-check.js";
 import { ProjectGuidance } from "./project-guidance.js";
 import { NotificationCenter, addNotification } from "./notification-center.js";
 
@@ -1230,6 +1231,13 @@ function App() {
           </div>
         </div>
         {providerNotice && <p role="status">{providerNotice}</p>}
+        {page === "Studio" && (
+          <SetupCheck
+            health={health}
+            onOpenSettings={() => setPage("Connectors")}
+            onRecheck={() => void refreshHealth()}
+          />
+        )}
         {page === "Studio" &&
           currentRoom &&
           (guideStep === "done" ? (

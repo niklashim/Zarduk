@@ -22,6 +22,7 @@
     "format:check": "prettier --check apps packages tests docs README.md package.json tsconfig.json compose.yaml *.config.ts",
     "host:bridge": "node scripts/host-bridge.mjs",
     "benchmark": "node scripts/benchmark-ollama.mjs",
+    "measure:context": "node scripts/measure-context.mjs",
     "doctor": "node --env-file-if-exists=.env scripts/ollama-doctor.mjs",
     "prepare:workspace": "node --env-file-if-exists=.env scripts/prepare-workspace.mjs",
     "claude:login": "docker compose exec studio ant auth login --no-browser",

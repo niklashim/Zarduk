@@ -301,7 +301,12 @@ if (!rec.choice) {
 const { choice } = rec;
 log(
   "Recommended setup",
-  `  Model:   ${choice.baseModel}`,
+  `  Model:   ${choice.baseModel}${choice.managerModel ? " (specialists)" : ""}`,
+  ...(choice.managerModel
+    ? [
+        `  Manager: ${choice.managerModel} (Project Manager routing, plans and chat; both fit together, ≈${formatBytes(choice.combinedBytes)})`,
+      ]
+    : []),
   `  Context: ${choice.context.toLocaleString("en-US")} tokens (≈${formatBytes(choice.estimatedBytes)} with q8_0 KV cache)`,
   `  Output:  ${choice.output.toLocaleString("en-US")} tokens per response`,
   choice.needsVariant

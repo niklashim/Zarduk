@@ -15,10 +15,10 @@ restoreLocalModel(store);
 if (config.executionBackend === "opencode-v2") {
   config.projects = await gateway("/projects");
   const connection = await gateway("/connections");
-  if (connection.managerLocalModel) {
+  if (connection.managerLocalModel)
     config.ollamaModel = connection.managerLocalModel;
-    config.opencodeModel = connection.managerLocalModel;
-  }
+  // Choices saved in Studio (manager and specialist models) win.
+  restoreLocalModel(store);
 }
 // Pin the default model's context window so local tasks are not truncated.
 // Background: Studio must start even when Ollama is offline.

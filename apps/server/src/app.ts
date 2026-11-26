@@ -236,6 +236,7 @@ export function createApp(store: Store, manager: TaskManager) {
               ? "online"
               : "missing_model",
         model: config.ollamaModel,
+        specialistModel: config.opencodeModel,
         models,
         loaded:
           loaded.status === "fulfilled"

@@ -343,6 +343,29 @@ export function ConnectionGuides({
             onChanged={onChanged}
             onError={onError}
           />
+          <details className="compact-details model-split">
+            <summary>
+              Use different models for the manager and specialists
+            </summary>
+            <p className="subtle">
+              A small, fast model can route and review work while a larger one
+              does the tasks. Both have to fit in memory together (run{" "}
+              <code>npm run doctor</code> to check) or Ollama swaps them in and
+              out, which is slow. Agents with their own model keep it.
+            </p>
+            <LocalModelSelect
+              role="manager"
+              health={health}
+              onChanged={onChanged}
+              onError={onError}
+            />
+            <LocalModelSelect
+              role="specialists"
+              health={health}
+              onChanged={onChanged}
+              onError={onError}
+            />
+          </details>
           <LocalContextNotice health={health} />
           <p role="status">
             {health?.ollama.error ||

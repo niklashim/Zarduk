@@ -2,24 +2,52 @@ import { useState } from "react";
 import type { Health } from "../../../packages/shared/src/types.js";
 import { studioRequest } from "./director.js";
 
+const roleText = {
+  both: {
+    label: "Default Ollama model",
+    tip: "Local model for the Project Manager and for specialists without their own model. Set them separately in Settings & Connectors → Local LLM. Agents with their own model keep it.",
+  },
+  manager: {
+    label: "Project Manager model",
+    tip: "Used for routing, planning, epic reviews and chat. A small, fast model works well here.",
+  },
+  specialists: {
+    label: "Specialist model",
+    tip: "Default for agents that run tasks (agents with their own model keep it). Use the most capable model that fits.",
+  },
+} as const;
+
 export function LocalModelSelect({
   health,
   compact = false,
+  role = "both",
   onChanged,
   onError,
 }: {
   health?: Health;
   compact?: boolean;
+  role?: "both" | "manager" | "specialists";
   onChanged: () => void | Promise<void>;
   onError: (message: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const current =
+    role === "specialists"
+      ? health?.ollama.specialistModel || health?.ollama.model || ""
+      : health?.ollama.model || "";
+  const split =
+    !!health?.ollama.specialistModel &&
+    health.ollama.specialistModel !== health.ollama.model;
   return (
     <label
       className={
         compact ? "connection ollama-model-picker" : "world-model-select"
       }
-      title="Default Ollama model for future local tasks and manager fallback. Explicit agent preferences are retained."
+      data-tip={
+        role === "both" && split
+          ? `Project Manager: ${health!.ollama.model} · specialists: ${health!.ollama.specialistModel}. Choosing here sets both. ${roleText.both.tip}`
+          : roleText[role].tip
+      }
     >
       {compact ? (
         <span
@@ -27,17 +55,17 @@ export function LocalModelSelect({
           title={contextSummary(health) || undefined}
         />
       ) : (
-        <span>Default Ollama model</span>
+        <span>{roleText[role].label}</span>
       )}
       <select
-        aria-label="Default Ollama model"
-        value={health?.ollama.model || ""}
+        aria-label={roleText[role].label}
+        value={current}
         disabled={busy || !health?.ollama.models.length}
         onChange={async (e) => {
           const model = e.target.value;
           setBusy(true);
           try {
-            await studioRequest("/ollama/model", { model });
+            await studioRequest("/ollama/model", { model, role });
             await onChanged();
           } catch (e) {
             onError((e as Error).message);
@@ -47,10 +75,8 @@ export function LocalModelSelect({
         }}
       >
         {!health && <option value="">Checking Ollama…</option>}
-        {health && !health.ollama.models.includes(health.ollama.model) && (
-          <option value={health.ollama.model}>
-            {health.ollama.model} · unavailable
-          </option>
+        {health && current && !health.ollama.models.includes(current) && (
+          <option value={current}>{current} · unavailable</option>
         )}
         {health?.ollama.models.map((m) => (
           <option key={m} value={m}>

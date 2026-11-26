@@ -204,10 +204,10 @@ mkdirSync(root, { recursive: true });
 const managerSettings = existsSync(root + "/manager.json")
   ? JSON.parse(readFileSync(root + "/manager.json", "utf8"))
   : {};
-if (managerSettings.localModel) {
-  config.ollamaModel = managerSettings.localModel;
-  config.opencodeModel = managerSettings.localModel;
-}
+if (managerSettings.localModel) config.ollamaModel = managerSettings.localModel;
+if (managerSettings.specialistModel || managerSettings.localModel)
+  config.opencodeModel =
+    managerSettings.specialistModel || managerSettings.localModel;
 const projects = new ProjectCatalog(
   config.projectRoot,
   config.projects,
@@ -511,13 +511,16 @@ app.post("/manager/settings", async (q, r) => {
       model: z.string().max(160).optional(),
       localFallback: z.boolean().optional(),
       localModel: z.string().min(1).max(160).optional(),
+      /** Default model for specialists; omitted = same as localModel. */
+      specialistModel: z.string().min(1).max(160).optional(),
     })
     .strict()
     .refine(
       (v) =>
         v.model !== undefined ||
         v.localFallback !== undefined ||
-        v.localModel !== undefined,
+        v.localModel !== undefined ||
+        v.specialistModel !== undefined,
     )
     .parse(q.body);
   if (input.model !== undefined) {
@@ -549,8 +552,12 @@ app.post("/manager/settings", async (q, r) => {
     managerLocalFallback = input.localFallback;
   if (input.localModel !== undefined) {
     config.ollamaModel = input.localModel;
-    config.opencodeModel = input.localModel;
     await ensureRegistered(input.localModel);
+  }
+  const specialist = input.specialistModel ?? input.localModel;
+  if (specialist !== undefined) {
+    config.opencodeModel = specialist;
+    await ensureRegistered(specialist);
   }
   writeFileSync(
     root + "/manager.json",
@@ -558,6 +565,7 @@ app.post("/manager/settings", async (q, r) => {
       model: managerModel,
       localFallback: managerLocalFallback,
       localModel: config.ollamaModel,
+      specialistModel: config.opencodeModel,
     }),
     { mode: 0o600 },
   );

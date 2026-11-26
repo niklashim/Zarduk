@@ -58,6 +58,9 @@ export function recommendSetup(input: {
     context: number;
     output: number;
     estimatedBytes: number;
+    /** A smaller model for the Project Manager, when both fit together. */
+    managerModel?: string;
+    combinedBytes?: number;
   };
   env?: Record<string, string>;
   ollamaEnv?: Record<string, string>;

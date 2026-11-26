@@ -213,3 +213,40 @@ describe("role profile budget on local runs", () => {
     expect(fitForTokens(2600).fit).toBe("large");
   });
 });
+
+describe("two-model recommendation", () => {
+  it("suggests a smaller manager model only when both fit together", () => {
+    const small = { ...qwen4b, name: "tiny:1b", sizeBytes: 1 * GiB };
+    const mid = { ...qwen4b, name: "qwen3:8b", sizeBytes: 5 * GiB };
+    const roomy = recommendSetup({
+      hardware: {
+        platform: "darwin",
+        memoryBytes: 32 * GiB,
+        appleSilicon: true,
+      },
+      models: [mid, small],
+      current: "qwen3:8b",
+    });
+    expect(roomy.choice).toMatchObject({
+      baseModel: "qwen3:8b",
+      managerModel: "tiny:1b",
+    });
+    expect(roomy.env).toMatchObject({
+      OLLAMA_MODEL: "tiny:1b",
+      OPENCODE_MODEL: "qwen3:8b",
+    });
+    expect(roomy.ollamaEnv?.OLLAMA_MAX_LOADED_MODELS).toBe("2");
+    // On a small machine the pair doesn't fit: one shared model.
+    const tight = recommendSetup({
+      hardware: {
+        platform: "darwin",
+        memoryBytes: 12 * GiB,
+        appleSilicon: true,
+      },
+      models: [mid, small],
+      current: "qwen3:8b",
+    });
+    expect(tight.choice?.managerModel).toBeUndefined();
+    expect(tight.env?.OLLAMA_MODEL).toBe(tight.env?.OPENCODE_MODEL);
+  });
+});

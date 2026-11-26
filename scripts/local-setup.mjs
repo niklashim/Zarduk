@@ -170,6 +170,23 @@ export function recommendSetup({ hardware, models, current }) {
   const context = chosen.context;
   const needsVariant = (chosen.configuredContext || 0) < context;
   const output = context >= 32768 ? 4096 : 2048;
+  // Two models: a clearly smaller one for the Project Manager (routing, plans,
+  // reviews, chat) when both fit in memory at once; otherwise Ollama would swap
+  // them in and out, which is slower than sharing one model.
+  const chosenBytes = estimateBytes(chosen, context, true);
+  const manager =
+    budget.kind === "cpu"
+      ? undefined
+      : candidates
+          .filter(
+            (c) =>
+              c.name !== chosen.name &&
+              c.sizeBytes > 0 &&
+              c.sizeBytes <= chosen.sizeBytes * 0.6 &&
+              chosenBytes + estimateBytes(c, MIN_CODING_CONTEXT, true) <=
+                budget.bytes,
+          )
+          .sort((a, b) => b.sizeBytes - a.sizeBytes)[0];
   return {
     budget,
     candidates,
@@ -183,12 +200,19 @@ export function recommendSetup({ hardware, models, current }) {
       needsVariant,
       context,
       output,
-      estimatedBytes: estimateBytes(chosen, context, true),
+      estimatedBytes: chosenBytes,
+      ...(manager
+        ? {
+            managerModel: manager.name,
+            combinedBytes:
+              chosenBytes + estimateBytes(manager, MIN_CODING_CONTEXT, true),
+          }
+        : {}),
     },
     // Studio pins CODING_CONTEXT itself by running the variant, so .env names
     // the base model and the pickers keep showing it.
     env: {
-      OLLAMA_MODEL: chosen.name,
+      OLLAMA_MODEL: manager?.name ?? chosen.name,
       OPENCODE_MODEL: chosen.name,
       CODING_CONTEXT: String(context),
       CODING_OUTPUT: String(output),
@@ -199,7 +223,8 @@ export function recommendSetup({ hardware, models, current }) {
       OLLAMA_CONTEXT_LENGTH: String(context),
       // Each parallel slot reserves a full context window of KV cache.
       OLLAMA_NUM_PARALLEL: "1",
-      OLLAMA_MAX_LOADED_MODELS: budget.bytes < 24 * GiB ? "1" : "2",
+      // Two models only stay loaded together if both fit.
+      OLLAMA_MAX_LOADED_MODELS: manager || budget.bytes >= 24 * GiB ? "2" : "1",
       // Avoid reloading the model between a manager call and a coding run.
       OLLAMA_KEEP_ALIVE: "30m",
       OLLAMA_FLASH_ATTENTION: "1",

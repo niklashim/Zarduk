@@ -192,7 +192,10 @@ export interface StudioSettings {
 export interface Health {
   ollama: {
     status: "online" | "offline" | "missing_model";
+    /** The Project Manager's local model. */
     model: string;
+    /** Default local model for specialists (agents may override). */
+    specialistModel?: string;
     models: string[];
     error?: string;
     loaded?: {

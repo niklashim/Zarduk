@@ -15,6 +15,7 @@ let store: Store,
   dir: string,
   old: typeof config,
   selected: string,
+  specialistSent: string | undefined,
   fail: boolean;
 beforeEach(async () => {
   old = { ...config };
@@ -35,6 +36,7 @@ beforeEach(async () => {
       return;
     }
     selected = q.body.localModel;
+    specialistSent = q.body.specialistModel;
     r.json({ localModel: selected });
   });
   server = app.listen(0, "127.0.0.1");
@@ -97,4 +99,20 @@ it("a worker failure preserves the previous local defaults and saved selection",
   expect(selected).toBe("native4b");
   expect(config.opencodeModel).toBe("native4b");
   expect(store.setting("local:defaultModel", null)).toBeNull();
+});
+
+it("sets the Project Manager and specialist models separately and keeps both", async () => {
+  await selectLocalModel(store, { model: "native4b", role: "manager" });
+  await selectLocalModel(store, { model: "native16k", role: "specialists" });
+  expect(config.ollamaModel).toBe("native4b");
+  expect(config.opencodeModel).toBe("native16k");
+  // The worker learns both, so it can register the specialist model too.
+  expect(selected).toBe("native4b");
+  expect(specialistSent).toBe("native16k");
+  store.close();
+  store = new Store(path.join(dir, "studio.sqlite"));
+  config.ollamaModel = config.opencodeModel = "old-environment-default";
+  restoreLocalModel(store);
+  expect(config.ollamaModel).toBe("native4b");
+  expect(config.opencodeModel).toBe("native16k");
 });

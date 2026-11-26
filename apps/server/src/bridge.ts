@@ -8,8 +8,11 @@ export async function bridge<T>(
     | "/codex/runs/reset"
     | `/codex/runs/${string}`
     | "/validations"
-    | `/validations/${string}/cancel`,
+    | `/validations/${string}/cancel`
+    | "/folders"
+    | `/folders/${string}`,
   body?: Record<string, unknown>,
+  timeoutMs?: number,
 ): Promise<T> {
   let token: string;
   try {
@@ -29,7 +32,9 @@ export async function bridge<T>(
       "Content-Type": "application/json",
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(path === "/codex/status" ? 12000 : 5000),
+    signal: AbortSignal.timeout(
+      timeoutMs ?? (path === "/codex/status" ? 12000 : 5000),
+    ),
   });
   const value = await response.json();
   if (!response.ok)

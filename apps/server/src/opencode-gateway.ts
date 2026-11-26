@@ -9,6 +9,7 @@ import {
   renameSync,
 } from "node:fs";
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import path from "node:path";
 import { z } from "zod";
 import { freeManagerModel } from "./manager-policy.js";
 import { generateManager, ollamaManager } from "./manager-generation.js";
@@ -213,6 +214,14 @@ const projects = new ProjectCatalog(
   config.projects,
   root + "/projects.json",
   config.projectSource,
+  {
+    // Written by the native host bridge; mounted read-only next to its token.
+    registry: path.join(
+      path.dirname(config.bridgeTokenFile),
+      "shared-folders.json",
+    ),
+    mountRoot: "/host-projects",
+  },
 );
 await projects.load();
 const child = spawn(
@@ -450,12 +459,21 @@ app.post("/projects/guidance", async (q, r) => {
     })();
   r.json(await writeGuidance(project, input.markdown, input.expectedDigest));
 });
+app.get("/projects/shared", async (_q, r) =>
+  r.json(await projects.sharedFolders()),
+);
 app.post("/projects/register", async (q, r) => {
-  const { relativePath } = z
-    .object({ relativePath: z.string().max(2000) })
-    .strict()
+  const input = z
+    .union([
+      z.object({ relativePath: z.string().max(2000) }).strict(),
+      z.object({ sharedPath: z.string().max(400) }).strict(),
+    ])
     .parse(q.body);
-  r.json(await projects.register(relativePath));
+  r.json(
+    "sharedPath" in input
+      ? await projects.registerShared(input.sharedPath)
+      : await projects.register(input.relativePath),
+  );
 });
 app.post("/projects/archive", async (q, r) => {
   const { id } = z.object({ id: z.string() }).strict().parse(q.body);

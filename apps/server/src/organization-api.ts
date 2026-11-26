@@ -28,6 +28,7 @@ import {
 import { taskInput } from "../../../packages/shared/src/types.js";
 import { containsSecrets } from "../../../packages/shared/src/secrets.js";
 import { gateway } from "./opencode-v2.js";
+import { hostFolderRoutes } from "./host-folders-api.js";
 import { config } from "./config.js";
 import { requireModel, installedModels } from "./models.js";
 import {
@@ -186,9 +187,13 @@ export function organizationApi(
     res.json(await gateway("/projects/browse", input));
   });
   app.post("/api/projects/register", async (req, res) => {
+    // relativePath: inside PROJECTS_ROOT; sharedPath: a folder on this Mac
+    // mounted by the host bridge (see host-folders-api.ts).
     const input = z
-      .object({ relativePath: z.string().max(2000) })
-      .strict()
+      .union([
+        z.object({ relativePath: z.string().max(2000) }).strict(),
+        z.object({ sharedPath: z.string().max(400) }).strict(),
+      ])
       .parse(req.body);
     const project = await gateway("/projects/register", input);
     config.projects = await gateway("/projects");
@@ -199,8 +204,7 @@ export function organizationApi(
     );
     res.json(project);
   });
-  app.post("/api/projects/:id/archive", async (req, res) => {
-    const id = req.params.id;
+  const assertProjectUnused = (id: string) => {
     if (
       organization(store).departments.some(
         (d) => !d.disabled && d.projectId === id,
@@ -219,6 +223,11 @@ export function organizationApi(
         "Choose another project for its rooms and finish pending work before archiving",
         409,
       );
+  };
+  hostFolderRoutes(app, store, assertProjectUnused);
+  app.post("/api/projects/:id/archive", async (req, res) => {
+    const id = req.params.id;
+    assertProjectUnused(id);
     const result = await gateway("/projects/archive", { id });
     config.projects = await gateway("/projects");
     store.event(

@@ -49,6 +49,21 @@ Desktop must allow sharing the chosen location. The OpenCode worker has
 read/write access to the mount within the permissions Docker and the host
 provide. Use a narrower mount when you only need a specific set of folders.
 
+To work on a folder anywhere else on your Mac without mounting a whole
+directory tree, open the **Folders on this Mac** tab in the same picker. It
+needs the host bridge: run `npm run host:bridge` in a Terminal from this
+folder and keep it open. Browse to a folder (or use **Choose in Finder…**) and
+select **Share and open**. The bridge mounts only that folder, read-only for
+Studio and read/write for the OpenCode worker, at
+`/host-projects/<name>-<hash>`, by writing a generated `compose.override.yaml`
+and restarting the containers (about 10–20 seconds). **Remove** unmounts it
+again; the files stay where they are. The bridge refuses the whole disk, your
+home folder itself, system folders, `~/Library`, hidden folders such as
+`~/.ssh`, symlinks, and any folder containing this repository. Shared folders
+are listed in `data/host-bridge/shared-folders.json`. If you already keep your
+own `compose.override.yaml`, the bridge leaves it untouched and reports that
+instead.
+
 After changing `PROJECTS_ROOT`, run `npm run docker:up` to apply the mount.
 Previously registered folders are tied to their original mount. Select them
 again if you change the root. Projects stay in their original locations, and

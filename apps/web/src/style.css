@@ -3597,3 +3597,125 @@ select[aria-label="Project tool access"] {
     animation: none;
   }
 }
+
+/* Project picker: Folders on this Mac (host-folders.tsx) */
+.project-picker-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 16px 0 4px;
+}
+.project-picker-tabs .button.active {
+  border-color: hsl(var(--nh, 265.5) calc(var(--nk, 1) * 60%) 65%);
+  color: hsl(var(--nh, 268.8) calc(var(--nk, 1) * 40%) 92%);
+}
+.host-folders-callout,
+.host-folders-progress {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid hsl(var(--nh, 40) calc(var(--nk, 1) * 60%) 45%);
+  border-radius: 10px;
+  background: hsl(var(--nh, 40) calc(var(--nk, 1) * 40%) 14%);
+}
+.host-folders-callout p {
+  margin: 6px 0;
+}
+.host-folders-callout code {
+  display: inline-block;
+  margin: 4px 0 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #0006;
+  font-size: 13px;
+}
+.host-folders-progress {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  border-color: hsl(var(--nh, 210) calc(var(--nk, 1) * 50%) 45%);
+  background: hsl(var(--nh, 210) calc(var(--nk, 1) * 35%) 14%);
+}
+.host-folders-progress p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.host-folders-spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 2px solid #fff4;
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: host-folders-spin 0.9s linear infinite;
+}
+@keyframes host-folders-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.host-folders-list {
+  list-style: none;
+  margin: 14px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.host-folders-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: 1px solid hsl(var(--nh, 265.5) calc(var(--nk, 1) * 19.8%) 26%);
+  border-radius: 10px;
+}
+.host-folders-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.host-folders-name .subtle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.host-folders-badge {
+  justify-self: start;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid #fff3;
+  opacity: 0.8;
+}
+.host-folders-badge.mounted {
+  border-color: hsl(150 50% 45%);
+  color: hsl(150 60% 75%);
+}
+.host-folders-actions,
+.host-folders-confirm,
+.host-folders-add,
+.host-folders-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.host-folders-confirm span {
+  font-size: 12px;
+  max-width: 260px;
+}
+.host-folders-footer {
+  justify-content: flex-end;
+}
+.host-folders-reason {
+  margin: 0 0 12px;
+  color: hsl(40 80% 75%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .host-folders-spinner {
+    animation: none;
+  }
+}

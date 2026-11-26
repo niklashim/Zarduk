@@ -7,6 +7,11 @@ export const agencyCategories: Record<
     purpose:
       "Short profiles sized for local models, leaving the context window for your files.",
   },
+  tiny: {
+    label: "Tiny (very small models)",
+    purpose:
+      "Very short, step-by-step profiles for 0.5B–3B models with 4–8K context: chat, routing and read-only Ollama analysis.",
+  },
   academic: {
     label: "Academic",
     purpose: "Research methods, teaching, and academic writing.",

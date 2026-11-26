@@ -1,3 +1,4 @@
+import { useDraft } from "./drafts.js";
 import { permissionMode } from "../../../packages/shared/src/permissions.js";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -55,7 +56,9 @@ export function RoutingPanel({
 }) {
   const [planned, setPlanned] = useState(false);
   const fieldId = epic ? "epic-goal" : "quick-task";
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useDraft(
+    `${epic ? "epic" : "task"}.${projectId}.${departmentId || "studio"}`,
+  );
   const [busy, setBusy] = useState(false);
   const requestId = useRef(crypto.randomUUID());
   const [tag, setTag] = useState<Member>();

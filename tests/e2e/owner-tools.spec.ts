@@ -291,3 +291,25 @@ test("project guidance editor saves AGENTS.md, guards discards and reloads it fr
       });
   }
 });
+
+test("unsent task and epic text survives switching pages and reloading", async ({
+  page,
+  studio,
+}) => {
+  await page.goto("/");
+  await selectRoom(page, studio.room.id);
+  const task = page.getByLabel("What should one specialist do?");
+  const epic = page.getByLabel("What should the team deliver?");
+  await task.fill("Move the toolbar below the title");
+  await epic.fill("Ship a checkout page");
+  await openPage(page, "Agents");
+  await openPage(page, "Studio");
+  await expect(task).toHaveValue("Move the toolbar below the title");
+  await expect(epic).toHaveValue("Ship a checkout page");
+  await page.reload();
+  await selectRoom(page, studio.room.id);
+  await expect(task).toHaveValue("Move the toolbar below the title");
+  // Drafts are per room: clearing here leaves nothing behind.
+  await task.fill("");
+  await epic.fill("");
+});

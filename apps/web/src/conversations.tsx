@@ -1,3 +1,4 @@
+import { useDraft } from "./drafts.js";
 import { useEffect, useRef, useState } from "react";
 import {
   AtSign,
@@ -59,7 +60,7 @@ function Thread({
   readOnly?: boolean;
 }) {
   const [posts, setPosts] = useState<ConversationPost[]>();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useDraft(`chat.${endpoint}`);
   const [selected, setSelected] = useState<Member[]>([]);
   const [sending, setSending] = useState(false);
   const [loadError, setLoadError] = useState("");

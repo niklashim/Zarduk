@@ -139,6 +139,7 @@ export function NotificationCenter({
         className="icon-button"
         aria-label={unread ? `Notifications (${unread} new)` : "Notifications"}
         aria-expanded={open}
+        data-tip="Notification history: approvals, sign-offs and suggestions you closed."
         onClick={toggle}
       >
         <Bell size={17} />

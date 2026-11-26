@@ -246,7 +246,7 @@ export function RoutingPanel({
             )}
             <div className="routing-actions">
               {!epic && (
-                <label>
+                <label data-tip="The specialist first writes a step-by-step plan for you to approve, then runs it. Without this, one specialist does and checks the work in a single approved run.">
                   <input
                     type="checkbox"
                     checked={planned}
@@ -259,6 +259,11 @@ export function RoutingPanel({
               <button
                 className="button primary"
                 disabled={busy || !prompt.trim()}
+                data-tip={
+                  epic
+                    ? "The Project Manager splits the goal into stages and assigns specialists. You approve each stage and sign off at the end."
+                    : "Send to the tagged specialist, or let the Project Manager pick one. Nothing runs until you approve it."
+                }
               >
                 {busy ? (
                   <LoaderCircle size={15} className="spin" />

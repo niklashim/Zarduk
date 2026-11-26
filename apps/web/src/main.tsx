@@ -16,6 +16,7 @@ import { localAgentTemplateId } from "../../../packages/shared/src/local-agents.
 import { applyTheme, notifyOwner } from "./preferences.js";
 import { SettingsPanel } from "./settings-panel.js";
 import { ProfileSwapNotice } from "./profile-swap-notice.js";
+import { HoverTips } from "./hover-tips.js";
 import { ProjectGuidance } from "./project-guidance.js";
 import { NotificationCenter, addNotification } from "./notification-center.js";
 
@@ -98,14 +99,51 @@ type Page =
   | "Logs"
   | "Connectors";
 const nav = [
-  { name: "Studio", icon: House },
-  { name: "Studio World", icon: Building2 },
-  { name: "Room Chat", icon: MessageCircle },
-  { name: "Agents", icon: Users },
-  { name: "Tasks", icon: ListTodo },
-  { name: "Logs", icon: SquareTerminal },
-  { name: "Connectors", icon: Settings2 },
+  {
+    name: "Studio",
+    icon: House,
+    tip: "Start a quick task or an epic, and see the current work in this room.",
+  },
+  {
+    name: "Studio World",
+    icon: Building2,
+    tip: "The visual office: your agents at their desks, what they're working on, and what waits for you.",
+  },
+  {
+    name: "Room Chat",
+    icon: MessageCircle,
+    tip: "Talk with the Project Manager and agents in this room. Tag @agent to hand someone work.",
+  },
+  {
+    name: "Agents",
+    icon: Users,
+    tip: "Who is in this room (models, permissions, instructions) and the library of agents you can add.",
+  },
+  {
+    name: "Tasks",
+    icon: ListTodo,
+    tip: "Every task and epic: plans, approvals, reports, changed files and reverts.",
+  },
+  {
+    name: "Logs",
+    icon: SquareTerminal,
+    tip: "A live record of assignments, runs, errors and file changes.",
+  },
+  {
+    name: "Connectors",
+    icon: Settings2,
+    tip: "Theme, notifications, project guidance (AGENTS.md), and connections to Ollama, OpenCode, Codex and Claude.",
+  },
 ] as const;
+const workFilterTips: Record<string, string> = {
+  All: "Everything active in this room.",
+  Running: "Tasks an agent is working on right now.",
+  Queued: "Approved tasks waiting for the model or worker to be free.",
+  "Needs review":
+    "Plans, runs and epics waiting for your approval or sign-off.",
+  Blocked:
+    "Work that stopped and needs a decision: retry, resume or send feedback.",
+};
 const initial: Snapshot = { tasks: [], events: [], messages: [], projects: [] };
 async function api<T>(url: string, body?: unknown): Promise<T> {
   const response = await fetch(
@@ -1027,6 +1065,7 @@ function App() {
           <label className="project-select org-context-select">
             <select
               aria-label="Selected department"
+              data-tip="The room (studio) you're working in. Each room has its own team and project folder."
               value={departmentId}
               onChange={(e) => switchDepartment(e.target.value)}
             >
@@ -1046,7 +1085,7 @@ function App() {
           <button
             className="icon-button"
             aria-label="New studio"
-            title="New studio"
+            data-tip="New studio: create a room with its own team for a project folder."
             disabled={!state.projects.length}
             onClick={() => setStudioCreatorOpen(true)}
           >
@@ -1056,6 +1095,11 @@ function App() {
             <Folder size={16} />
             <select
               aria-label="Selected workspace"
+              data-tip={
+                project
+                  ? `Project folder for this room: ${project.path}. Agents only read and change files here.`
+                  : "Choose the project folder this room works in."
+              }
               value={projectId}
               title={project?.path}
               disabled={projectAccessBusy}
@@ -1082,7 +1126,7 @@ function App() {
           </label>
           <select
             aria-label="Project tool access"
-            title="Project tools enable file edits, terminal commands and internet in the Docker worker. This is trusted project execution, not an OS sandbox."
+            data-tip="Project tools: agents can edit files, run terminal commands (builds, tests) and use the internet inside the Docker worker. Restricted tools: no terminal or internet. Writable runs always save a checkpoint first, so you can revert them."
             disabled={projectAccessBusy}
             value={
               state.organization?.departments.find((d) => d.id === departmentId)
@@ -1103,7 +1147,11 @@ function App() {
             onClick={() => {
               setPage("Connectors");
             }}
-            title={health?.opencode.error}
+            data-tip={
+              health?.opencode.error
+                ? `OpenCode worker: ${health.opencode.error}`
+                : "OpenCode worker: runs agent tasks in the Docker worker. Click for connection settings."
+            }
           >
             <Dot ok={workerOnline} />
             <span>OpenCode</span>
@@ -1124,6 +1172,7 @@ function App() {
           <button
             className="icon-button"
             aria-label="Settings & Connectors"
+            data-tip="Settings & Connectors: theme, notifications, project guidance and model connections."
             onClick={() => setPage("Connectors")}
           >
             <Settings2 size={17} />
@@ -1135,7 +1184,7 @@ function App() {
           {nav.map((item) => (
             <button
               aria-label={pageLabel(item.name)}
-              title={pageLabel(item.name)}
+              data-tip={item.tip}
               className={page === item.name ? "nav-item selected" : "nav-item"}
               key={item.name}
               onClick={() => setPage(item.name)}
@@ -1452,6 +1501,7 @@ function App() {
                     type="button"
                     key={label}
                     aria-pressed={workFilter === label}
+                    data-tip={workFilterTips[label]}
                     onClick={() => setWorkFilter(label)}
                   >
                     {label}{" "}
@@ -2214,6 +2264,7 @@ function App() {
           onChanged={refreshAll}
         />
       )}
+      <HoverTips />
       {projectPickerOpen && (
         <ProjectPicker
           onClose={() => setProjectPickerOpen(false)}

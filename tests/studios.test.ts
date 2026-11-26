@@ -183,3 +183,23 @@ it("the general starting team adds a coordinator, a developer and QA using compa
     true,
   );
 });
+it("adds suggested compact agents next to the starting team, once each", () => {
+  const room = createStudio(
+    store,
+    input({
+      name: "Shop",
+      team: "general",
+      extraAgents: ["frontend_developer", "developer", "devops_engineer"],
+    }),
+  );
+  expect(room.instances.map((a) => a.name)).toEqual([
+    "Project Manager",
+    "Developer",
+    "QA Tester",
+    "Frontend Developer",
+    "DevOps Engineer",
+  ]);
+  expect(() =>
+    createStudio(store, input({ name: "Bad", extraAgents: ["godot_wizard"] })),
+  ).toThrow();
+});

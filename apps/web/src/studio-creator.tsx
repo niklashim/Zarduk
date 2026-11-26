@@ -3,6 +3,12 @@ import { X } from "lucide-react";
 import type { Department } from "../../../packages/shared/src/organization.js";
 import type { Project } from "../../../packages/shared/src/types.js";
 import { studioRequest } from "./director.js";
+import {
+  generalStudioTeam,
+  localAgents,
+} from "../../../packages/shared/src/local-agents.js";
+
+type Suggestion = { key: string; reason: string };
 
 export function StudioCreator({
   preferredProvider,
@@ -21,6 +27,28 @@ export function StudioCreator({
   const [workspace, setWorkspace] = useState(projectId);
   const [team, setTeam] = useState("general");
   const [projectTools, setProjectTools] = useState(false);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [extras, setExtras] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    setSuggestions([]);
+    setExtras([]);
+    void studioRequest<{ suggestions: Suggestion[] }>(
+      `/org/team-suggestions?projectId=${encodeURIComponent(workspace)}`,
+    )
+      .then(({ suggestions }) => {
+        if (!live) return;
+        setSuggestions(suggestions);
+        setExtras(suggestions.map((s) => s.key));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [workspace]);
+  const shownSuggestions = suggestions.filter(
+    (s) => team !== "general" || !generalStudioTeam.includes(s.key),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const requestId = useRef(crypto.randomUUID());
@@ -76,6 +104,9 @@ export function StudioCreator({
                   projectId: workspace,
                   preferredProvider,
                   team,
+                  extraAgents: extras.filter((key) =>
+                    shownSuggestions.some((s) => s.key === key),
+                  ),
                   executionAccess: projectTools ? "project" : "restricted",
                   approveWorkspaceEdits: projectTools,
                 },
@@ -144,6 +175,29 @@ export function StudioCreator({
               that suit local models. Add specialists from the agent library any
               time.
             </p>
+          )}
+          {shownSuggestions.length > 0 && (
+            <fieldset className="team-suggestions">
+              <legend>Suggested for this project</legend>
+              {shownSuggestions.map((s) => (
+                <label key={s.key}>
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={extras.includes(s.key)}
+                    onChange={(e) =>
+                      setExtras((old) =>
+                        e.target.checked
+                          ? [...old, s.key]
+                          : old.filter((k) => k !== s.key),
+                      )
+                    }
+                  />
+                  {localAgents.find((a) => a.key === s.key)?.name}{" "}
+                  <small>· {s.reason}</small>
+                </label>
+              ))}
+            </fieldset>
           )}
           <label className="studio-create-access">
             <input

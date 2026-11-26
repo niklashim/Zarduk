@@ -24,6 +24,11 @@ const inputSchema = z
     projectId: z.string().min(1).max(80),
     preferredProvider: z.enum(["local", "cloud"]).optional(),
     team: z.enum(["empty", "general", "godot"]).default("empty"),
+    /** Extra compact local agents to add (e.g. from project suggestions). */
+    extraAgents: z
+      .array(z.enum(localAgents.map((a) => a.key) as [string, ...string[]]))
+      .max(10)
+      .default([]),
     executionAccess: z.enum(["restricted", "project"]).default("restricted"),
     approveWorkspaceEdits: z.boolean().default(false),
   })
@@ -50,7 +55,13 @@ export function createStudio(
   const projectTools = input.executionAccess === "project";
   if (projectTools && !input.approveWorkspaceEdits)
     fail("Approve project tools before enabling workspace edits", 403);
-  if (input.team === "general") installLocalAgents(store);
+  const localTeam = [
+    ...new Set([
+      ...(input.team === "general" ? generalStudioTeam : []),
+      ...input.extraAgents,
+    ]),
+  ];
+  if (localTeam.length) installLocalAgents(store);
   const org = organization(store);
   if (
     org.departments.some(
@@ -143,33 +154,32 @@ export function createStudio(
       };
       instances.push(saveInstance(store, a, projectTools).instance);
     }
-    if (input.team === "general")
-      for (const key of generalStudioTeam) {
-        const agent = localAgents.find((a) => a.key === key)!;
-        // The coordinator never executes, so it never needs edit access.
-        const edits = projectTools && !agent.coordinator;
-        const a: AgentInstance = {
-          id: newId("agent"),
-          templateId: localAgentTemplateId(key),
-          departmentId: room.id,
-          name: agent.name,
-          enabled: true,
-          removedAt: null,
-          skillIds: [],
-          preferredModel: null,
-          preferredProvider: input.preferredProvider || "local",
-          executionTool: "opencode",
-          permissions: {
-            projectIds: [room.projectId],
-            workspace: edits ? "edit" : "read",
-            tools: edits ? "project" : "restricted",
-            sensitive: [],
-          },
-          createdAt: now,
-          updatedAt: now,
-        };
-        instances.push(saveInstance(store, a, edits).instance);
-      }
+    for (const key of localTeam) {
+      const agent = localAgents.find((a) => a.key === key)!;
+      // The coordinator never executes, so it never needs edit access.
+      const edits = projectTools && !agent.coordinator;
+      const a: AgentInstance = {
+        id: newId("agent"),
+        templateId: localAgentTemplateId(key),
+        departmentId: room.id,
+        name: agent.name,
+        enabled: true,
+        removedAt: null,
+        skillIds: [],
+        preferredModel: null,
+        preferredProvider: input.preferredProvider || "local",
+        executionTool: "opencode",
+        permissions: {
+          projectIds: [room.projectId],
+          workspace: edits ? "edit" : "read",
+          tools: edits ? "project" : "restricted",
+          sensitive: [],
+        },
+        createdAt: now,
+        updatedAt: now,
+      };
+      instances.push(saveInstance(store, a, edits).instance);
+    }
     const result = { department: room, instances };
     store.saveRecord("studio_creation", {
       id: input.requestId,

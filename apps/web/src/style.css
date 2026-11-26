@@ -3409,3 +3409,19 @@ select[aria-label="Project tool access"] {
   flex-wrap: wrap;
   margin-top: 8px;
 }
+
+.team-suggestions {
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.team-suggestions label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.team-suggestions small {
+  color: var(--muted);
+}

@@ -212,8 +212,11 @@ before retrying.
 ## Build a team and set workspace access
 
 Use **+ New studio** to create a room for a project folder. The **General**
-starting team adds a Project Manager, a Developer and a QA Tester. Choose
-**Empty** to pick every agent yourself. Use **Agents → Available agents** to
+starting team adds a Project Manager, a Developer and a QA Tester. Zarduk
+also looks at the project folder's marker files (`package.json` dependencies,
+`Dockerfile`, `go.mod`, CI workflows, a `docs` folder and so on) and suggests
+matching compact specialists, such as a Frontend Developer for a React app.
+Choose **Empty** to pick every agent yourself. Use **Agents → Available agents** to
 add more team members. The library supports profile previews, individual
 imports, and full-library updates.
 [Agency Agents library guide](docs/AGENT_LIBRARY.md).

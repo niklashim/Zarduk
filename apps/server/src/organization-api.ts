@@ -4,6 +4,7 @@ import { StudioIntake, studioRequestInput } from "./studio-intake.js";
 import { StudioEpics } from "./studio-epics.js";
 import type { RoutingDecision } from "../../../packages/shared/src/types.js";
 import { createStudio } from "./studios.js";
+import { suggestTeamFor } from "./team-suggestions.js";
 import {
   previewTeamUpgrade,
   applyTeamUpgrade,
@@ -256,6 +257,14 @@ export function organizationApi(
   app.post("/api/org/studios", (req, res) =>
     res.status(201).json(createStudio(store, req.body)),
   );
+  // Suggest compact agents from the project's marker files (names and
+  // dependency lists only; nothing else is read).
+  app.get("/api/org/team-suggestions", async (req, res) => {
+    const project =
+      config.projects.find((p) => p.id === String(req.query.projectId)) ||
+      fail("Choose an authorized workspace", 403);
+    res.json({ suggestions: await suggestTeamFor(project.path) });
+  });
   app.post("/api/org/departments/:id", (req, res) => {
     const old = department(store, req.params.id),
       next = departmentSchema.parse({ ...old, ...req.body, id: old.id });

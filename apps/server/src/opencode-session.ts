@@ -166,8 +166,13 @@ export function executionRules(
     ...(!readOnly && editTools
       ? [{ action: "edit", resource: "*", effect: "allow" }]
       : []),
+    // AGENTS.md is the project guidance every agent is told to follow (its
+    // text is already in the instructions), so reading it is always fine;
+    // only editing it stays denied. Credentials stay unreadable.
     ...protectedFiles.flatMap((resource) =>
-      ["read", "edit"].map((action) => ({ action, resource, effect: "deny" })),
+      (resource.endsWith("AGENTS.md") ? ["edit"] : ["read", "edit"]).map(
+        (action) => ({ action, resource, effect: "deny" }),
+      ),
     ),
     ...publicUrls.map((resource) => ({
       action: "webfetch",

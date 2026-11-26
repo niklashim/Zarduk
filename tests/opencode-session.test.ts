@@ -129,7 +129,7 @@ it("permits read-only official news sources only for the topic requested", () =>
   expect(documentationUrls("read https://attacker.example/news")).toEqual([]);
 });
 
-it("project mode enables terminal, public internet and AGENTS.md while restricted snapshots retain their old scope", () => {
+it("project mode enables terminal, public internet and AGENTS.md; restricted agents may read but not edit AGENTS.md", () => {
   const denied = ["AGENTS.md", "*/AGENTS.md", ".env*", "*/.ssh/*"];
   const project = executionRules(false, "project", denied, []),
     restricted = executionRules(true, "restricted", denied, []);
@@ -156,9 +156,21 @@ it("project mode enables terminal, public internet and AGENTS.md while restricte
   expect(
     restricted.some((r) => r.action === "shell" && r.effect === "allow"),
   ).toBe(false);
-  expect(restricted).toContainEqual({
+  // Read-only agents may read the project guidance they're told to follow,
+  // but never edit it, and credentials stay unreadable.
+  expect(restricted).not.toContainEqual({
     action: "read",
     resource: "AGENTS.md",
+    effect: "deny",
+  });
+  expect(restricted).toContainEqual({
+    action: "edit",
+    resource: "AGENTS.md",
+    effect: "deny",
+  });
+  expect(restricted).toContainEqual({
+    action: "read",
+    resource: ".env*",
     effect: "deny",
   });
   expect(() => executionRules(true, "project", denied, [])).toThrow(/writable/);

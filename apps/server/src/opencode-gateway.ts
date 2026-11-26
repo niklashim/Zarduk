@@ -961,7 +961,9 @@ app.post("/runs", async (q, r) => {
     let info: any;
     let usedTools = false;
     let limited = promptLimited;
-    let permissionFailure = "";
+    // Denied tool calls (e.g. trying to read .env). The agent usually carries
+    // on; only a run that doesn't succeed is failed because of them.
+    const permissionDenials = new Set<string>();
     let providerFailure: string | undefined;
     while (true) {
       info = (await oc(`/api/session/${session.id}`)).data;
@@ -980,7 +982,7 @@ app.post("/runs", async (q, r) => {
             part.type === "tool" &&
             part.state?.error?.type === "permission.rejected"
           )
-            permissionFailure = part.state.error.message;
+            permissionDenials.add(part.state.error.message);
           if (part.type === "tool") usedTools = true;
           const key = `${m.id}/${i}`,
             value =
@@ -1008,7 +1010,24 @@ app.post("/runs", async (q, r) => {
       if (run.cancelled) await oc(`/api/session/${session.id}/interrupt`, {});
       await new Promise((resolve) => setTimeout(resolve, 750));
     }
-    if (permissionFailure && !run.cancelled) throw Error(permissionFailure);
+    if (permissionDenials.size && !run.cancelled) {
+      const denied = [...permissionDenials].join("; ");
+      if (info.outcome !== "succeeded") throw Error(denied);
+      emit({
+        type: "output",
+        stream: "stdout",
+        text:
+          JSON.stringify({
+            type: "text",
+            sessionID: session.id,
+            part: {
+              text: `Note: blocked by this agent's permissions, and the agent continued without it: ${redactSecrets(denied)}`,
+              type: "text",
+              key: "zarduk-permission-note",
+            },
+          }) + "\n",
+      });
+    }
     if (
       info.outcome !== "succeeded" &&
       !run.cancelled &&

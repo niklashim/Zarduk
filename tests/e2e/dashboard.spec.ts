@@ -30,12 +30,10 @@ test("@live the single-task API still prepares persistent review tasks without e
     // The cloud half needs a connected, enabled Codex subscription.
     const cloud = connection.connected && connection.enabled;
     if (!cloud)
-      test
-        .info()
-        .annotations.push({
-          type: "note",
-          description: "Codex not connected: cloud preparation not checked",
-        });
+      test.info().annotations.push({
+        type: "note",
+        description: "Codex not connected: cloud preparation not checked",
+      });
     for (const [mode, prompt] of [
       ["local", "Review a short description for clarity"],
       ...(cloud

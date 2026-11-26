@@ -121,28 +121,6 @@ export async function removeRoom(request: APIRequestContext, roomId: string) {
   });
 }
 
-/** Queue a task for one agent. Cloud tasks wait for approval and never run. */
-export async function proposeTask(
-  request: APIRequestContext,
-  room: Room,
-  agent: Agent,
-  title: string,
-  prompt = "Read-only browser-test fixture; never execute.",
-) {
-  const response = await request.post("/api/org/tasks", {
-    data: {
-      projectId: room.projectId,
-      departmentId: room.id,
-      agentInstanceId: agent.id,
-      title,
-      prompt,
-      provider: "cloud",
-    },
-  });
-  expect(response.status(), await response.text()).toBe(201);
-  return response.json();
-}
-
 /** Select a room in the header. */
 export async function selectRoom(
   page: import("@playwright/test").Page,

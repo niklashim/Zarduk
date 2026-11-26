@@ -1,4 +1,5 @@
 import { claudeSettings, requestClaudeBrief } from "./claude.js";
+import { taskSummary } from "./task-summary.js";
 import {
   cancelClaudeLogin,
   claudeLoginState,
@@ -137,10 +138,13 @@ export function createApp(store: Store, manager: TaskManager) {
   app.get("/api/ready", (_req, res) =>
     res.json({ ready: true, milestone: "V3" }),
   );
-  app.get("/api/state", (_req, res) =>
+  app.get("/api/state", (_req, res) => {
+    const cleared = store.clearedTaskIds();
+    const hidden = new Set(cleared);
     res.json({
-      tasks: store.tasks(),
-      clearedTaskIds: store.clearedTaskIds(),
+      // Slim cards; GET /api/tasks/:id has the full task (diffs etc.).
+      tasks: store.tasks().map((t) => taskSummary(t, hidden.has(t.id))),
+      clearedTaskIds: cleared,
       events: store.events(),
       workspaceEventStart: store.setting("workspace:eventStart", 0),
       messages: store.messages(),
@@ -149,8 +153,8 @@ export function createApp(store: Store, manager: TaskManager) {
       managerActivity: inference.activity,
       autoApprovalScopes: autoApprovals.scopes(),
       organization: organizationSummary(store),
-    }),
-  );
+    });
+  });
   const historyInput = z
     .object({ taskIds: z.array(z.string().min(1).max(100)).min(1).max(1000) })
     .strict();

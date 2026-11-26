@@ -64,6 +64,10 @@ export function organizationSummary(store: Store): Organization {
     templates: org.templates.map((t) => ({
       ...t,
       instructions: "",
+      // Shown only in a template preview, which fetches the full template.
+      ...(t.source
+        ? { source: { ...t.source, licenseText: "See the template preview." } }
+        : {}),
       instructionTokens: Math.ceil(t.instructions.length / 4),
     })),
   };

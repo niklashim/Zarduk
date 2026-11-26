@@ -654,6 +654,23 @@ function App() {
   const workerOnline = health?.opencode.status === "online";
   const chatBusy = messages.some((m) => m.state === "streaming");
   const selected = state.tasks.find((t) => t.id === selectedRun);
+  // The live snapshot omits bulky detail (diffs); load the full task when one
+  // is open, and again when it finishes or its changes are recorded.
+  const [selectedDetail, setSelectedDetail] = useState<Task>();
+  useEffect(() => {
+    if (!selectedRun) return setSelectedDetail(undefined);
+    let current = true;
+    void api<Task>(`/tasks/${selectedRun}`)
+      .then((task) => {
+        if (current) setSelectedDetail(task);
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [selectedRun, selected?.finishedAt, selected?.changes.length]);
+  const selectedDiffs =
+    selectedDetail?.id === selectedRun ? selectedDetail?.diffs : undefined;
   const parentEpic =
     selected?.epicId && state.tasks.find((t) => t.id === selected.epicId);
   const selectedArchived =
@@ -1880,7 +1897,7 @@ function App() {
 
                       <section className="diff-review">
                         <h3>File diffs & owner review</h3>
-                        {selected.diffs?.map((diff) => (
+                        {selectedDiffs?.map((diff) => (
                           <details key={diff.path}>
                             <summary>{diff.path}</summary>
                             {diff.unavailable ? (

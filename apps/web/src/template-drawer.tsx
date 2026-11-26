@@ -309,6 +309,7 @@ export function TemplateDrawer({
                   }
                 }}
                 aria-label={`Preview ${t.name}`}
+                data-tip="Read the full profile before adding it. Nothing changes."
               >
                 Preview
               </button>
@@ -317,6 +318,7 @@ export function TemplateDrawer({
                 disabled={busy || !targetRoom}
                 onClick={() => void add(t.id, targetRoom)}
                 aria-label={`Add ${t.name} to room`}
+                data-tip="Add a copy of this agent to the room chosen under 'Add agents to'. Its access follows the room; you can change it afterwards. No task starts."
               >
                 Add to room
               </button>

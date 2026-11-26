@@ -268,14 +268,31 @@ export function OrganizationWorkbench({
       )}
       <nav className="org-tabs" aria-label="Team library tabs">
         {[
-          ["team", "Team & skills"],
-          ["templates", "Template library"],
-          ["global", "Global queue & usage"],
-          ["config", "Rooms & configuration"],
-        ].map(([id, label]) => (
+          [
+            "team",
+            "Team & skills",
+            "Agents in this room: their model, access level, instructions and skills.",
+          ],
+          [
+            "templates",
+            "Template library",
+            "Every agent profile you can add, with size tags for local or cloud models.",
+          ],
+          [
+            "global",
+            "Global queue & usage",
+            "What's running or waiting across all rooms, and token usage per agent.",
+          ],
+          [
+            "config",
+            "Rooms & configuration",
+            "Create rooms, link them to project folders, and import or export a studio setup.",
+          ],
+        ].map(([id, label, tip]) => (
           <button
             className={`button ${tab === id ? "primary" : ""}`}
             key={id}
+            data-tip={tip}
             onClick={() => {
               setTab(id);
               if (id === "global") {
@@ -487,7 +504,7 @@ export function OrganizationWorkbench({
                           ))}
                       </select>
                     </label>
-                    <label>
+                    <label data-tip="This agent's own Ollama model. 'Studio default' follows the specialist model chosen in Settings & Connectors → Local LLM.">
                       Preferred local model
                       <select
                         aria-label="Instance preferred model"
@@ -505,7 +522,7 @@ export function OrganizationWorkbench({
                         ))}
                       </select>
                     </label>
-                    <label>
+                    <label data-tip="How this agent runs: opencode (tools in the Docker worker, the usual choice), ollama (direct read-only analysis, no tools; works with very small models) or codex (cloud, needs approval).">
                       Execution tool
                       <select
                         aria-label="Instance execution tool"

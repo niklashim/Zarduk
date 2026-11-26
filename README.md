@@ -222,14 +222,14 @@ each task the agent runs:
 | Tag                       | Profile size       | Use it with                                     |
 | ------------------------- | ------------------ | ----------------------------------------------- |
 | **Local · compact**       | up to ~1.5K tokens | Any local model, leaves the most room for files |
-| **Local · 16K**           | ~1.5K–4K tokens    | 16K local models                                |
-| **Large · 32K+ or Cloud** | over 4K tokens     | Larger local contexts or Cloud                  |
+| **Local · 16K**           | ~1.5K–2.5K tokens  | 16K local models                                |
+| **Large · 32K+ or Cloud** | over 2.5K tokens   | Larger local contexts or Cloud                  |
 
 **Local (compact)** holds short profiles written for local models: Project
 Manager, Developer, QA Tester, Code Reviewer, Frontend and Backend Developer,
 DevOps Engineer, Technical Writer, UI Designer and Security Reviewer. Select
 **Fits local models** to hide the large profiles. On local runs, Zarduk trims a
-long profile to about a quarter of the context window (code examples go first).
+long profile to about 15% of the context window (code examples go first).
 It never trims your project’s `AGENTS.md` or attached skills, which take
 precedence over the profile. The Project Manager sees a short summary of each
 agent, not the full profile, so routing stays fast on small models.

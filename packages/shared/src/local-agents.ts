@@ -223,7 +223,7 @@ export function profileFit(instructions: string) {
 export function fitForTokens(tokens: number) {
   return tokens <= 1500
     ? { tokens, fit: "compact" as const, label: "Local · compact" }
-    : tokens <= 4000
+    : tokens <= 2500
       ? { tokens, fit: "local16k" as const, label: "Local · 16K" }
       : { tokens, fit: "large" as const, label: "Large · 32K+ or Cloud" };
 }

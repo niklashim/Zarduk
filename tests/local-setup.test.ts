@@ -189,3 +189,27 @@ describe("health context check", () => {
     });
   });
 });
+
+describe("role profile budget on local runs", () => {
+  it("trims only the role profile, to ~15% of the context window", async () => {
+    const { fitRoleProfile } =
+      await import("../apps/server/src/specialist-context.js");
+    const { fitForTokens } =
+      await import("../packages/shared/src/local-agents.js");
+    const guidance = "## Project guidance (AGENTS.md)\n" + "g".repeat(9000);
+    const profile =
+      "Intro\n```ts\n" +
+      "example();\n".repeat(400) +
+      "```\n" +
+      "p".repeat(20000);
+    const text = `${guidance}\n\n## Your role profile\n${profile}`;
+    const at16k = fitRoleProfile(text, 16384);
+    expect(at16k.startsWith(guidance)).toBe(true);
+    const kept = at16k.slice(at16k.indexOf("## Your role profile\n") + 21);
+    expect(kept.length).toBeLessThanOrEqual(Math.round(16384 * 0.6));
+    expect(kept).not.toContain("example();");
+    expect(fitRoleProfile(text, 32768).length).toBeGreaterThan(at16k.length);
+    expect(fitForTokens(2400).fit).toBe("local16k");
+    expect(fitForTokens(2600).fit).toBe("large");
+  });
+});

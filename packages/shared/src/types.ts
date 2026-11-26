@@ -138,6 +138,10 @@ export interface Task extends TaskInput {
   error: string | null;
   changes: FileChange[];
   changeError: string | null;
+  /** Set when the owner undid this task's file changes. */
+  revertedAt?: string;
+  /** Checkpoint of the state just before the revert (to undo the revert). */
+  revertUndoRef?: string;
   model: string;
 }
 export interface StudioEvent {

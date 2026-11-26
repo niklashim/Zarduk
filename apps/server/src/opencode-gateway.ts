@@ -22,7 +22,7 @@ import {
   executionRules,
   specialistSessionPrompt,
 } from "./opencode-session.js";
-import { checkpoint } from "./checkpoints.js";
+import { checkpoint, restoreCheckpoint } from "./checkpoints.js";
 import { pinContext, pinnedContext, runtimeModel } from "./context-models.js";
 import { fitRoleProfile, reviewedTaskMaxChars } from "./specialist-context.js";
 import { redactSecrets } from "../../../packages/shared/src/secrets.js";
@@ -385,6 +385,44 @@ app.use((q, r, next) => {
   next();
 });
 app.use(express.json({ limit: "2mb" }));
+// Undo one finished task's file changes from its pre-run checkpoint.
+app.post("/checkpoints/restore", async (q, r) => {
+  const input = z
+    .object({
+      projectId: z.string().min(1).max(80),
+      ref: z.string().max(200),
+      changes: z
+        .array(
+          z
+            .object({
+              path: z.string().min(1).max(1000),
+              kind: z.enum(["added", "modified", "deleted"]),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(5000),
+    })
+    .strict()
+    .parse(q.body);
+  if (
+    [...runs.values()].some(
+      (run) =>
+        run.projectId === input.projectId &&
+        ["preparing", "running"].includes(run.state),
+    )
+  )
+    throw Object.assign(
+      Error("A run is active in this project; revert after it stops"),
+      { status: 409 },
+    );
+  const project =
+    config.projects.find((p) => p.id === input.projectId) ||
+    (() => {
+      throw Object.assign(Error("Unknown project"), { status: 404 });
+    })();
+  r.json(await restoreCheckpoint(project, input.ref, input.changes));
+});
 app.get("/projects", (_q, r) => r.json(config.projects));
 app.post("/projects/browse", async (q, r) => {
   const { relativePath } = z

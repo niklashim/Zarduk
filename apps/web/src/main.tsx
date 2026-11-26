@@ -71,6 +71,7 @@ import type {
   StudioSettings,
   AgentDefinition,
 } from "../../../packages/shared/src/types.js";
+import { terminal as terminalStates } from "../../../packages/shared/src/types.js";
 import "./style.css";
 import { StudioWorld } from "./studio-world.js";
 import {
@@ -482,6 +483,7 @@ function App() {
         ?.baseRole !== "dev_manager",
   );
   const [addingStarterTeam, setAddingStarterTeam] = useState(false);
+  const [confirmRevert, setConfirmRevert] = useState<string>();
   const addStarterTeam = async () => {
     if (!currentRoom) return;
     setAddingStarterTeam(true);
@@ -1833,6 +1835,69 @@ function App() {
                               >
                                 Request changes
                               </button>
+                              {selected.revertedAt ? (
+                                <p className="subtle">
+                                  Changes reverted{" "}
+                                  {new Date(
+                                    selected.revertedAt,
+                                  ).toLocaleString()}
+                                  . The state before the revert is saved as a
+                                  checkpoint.
+                                </p>
+                              ) : (
+                                selected.checkpointRef &&
+                                (confirmRevert === selected.id ? (
+                                  <div
+                                    className="revert-confirm"
+                                    role="group"
+                                    aria-label="Confirm revert"
+                                  >
+                                    <p>
+                                      Restore {selected.changes.length} file
+                                      {selected.changes.length === 1
+                                        ? ""
+                                        : "s"}{" "}
+                                      to how they were before this run? Files it
+                                      added are removed. Other files are not
+                                      touched, and the current state is saved
+                                      first so you can undo this.
+                                    </p>
+                                    <button
+                                      className="button danger"
+                                      onClick={() => {
+                                        setConfirmRevert(undefined);
+                                        void act(() =>
+                                          api(`/tasks/${selected.id}/revert`, {
+                                            confirmRevert: true,
+                                          }),
+                                        );
+                                      }}
+                                    >
+                                      Revert changes
+                                    </button>{" "}
+                                    <button
+                                      className="button"
+                                      onClick={() =>
+                                        setConfirmRevert(undefined)
+                                      }
+                                    >
+                                      Keep changes
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    className="button"
+                                    disabled={
+                                      !terminalStates.has(selected.state)
+                                    }
+                                    onClick={() =>
+                                      setConfirmRevert(selected.id)
+                                    }
+                                  >
+                                    Revert changes…
+                                  </button>
+                                ))
+                              )}
                             </>
                           )}
                       </section>

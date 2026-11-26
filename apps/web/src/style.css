@@ -3425,3 +3425,13 @@ select[aria-label="Project tool access"] {
 .team-suggestions small {
   color: var(--muted);
 }
+
+.revert-confirm {
+  border: 1px solid #e3a49d66;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-top: 8px;
+}
+.revert-confirm p {
+  margin: 0 0 8px;
+}

@@ -21,6 +21,7 @@ import { z } from "zod";
 import {
   taskInput,
   routeTask,
+  terminal,
   type ChatMessage,
   type Health,
 } from "../../../packages/shared/src/types.js";
@@ -1042,6 +1043,63 @@ export function createApp(store: Store, manager: TaskManager) {
         "Codex handoff approved and prepared. Execution is not configured or verified; no cloud request was sent.",
       );
     });
+    res.json(store.task(task.id));
+  });
+  // Undo a finished task's file changes from its pre-run checkpoint. Refused
+  // if a later task changed the same files, so later work is never lost.
+  app.post("/api/tasks/:id/revert", async (req, res) => {
+    z.object({ confirmRevert: z.literal(true) })
+      .strict()
+      .parse(req.body);
+    const task = store.task(req.params.id);
+    if (!terminal.has(task.state))
+      fail("Wait until the run has stopped before reverting it", 409);
+    if (task.revertedAt) fail("This task's changes were already reverted", 409);
+    if (!task.checkpointRef || !task.changes?.length)
+      fail("This task has no recorded file changes to undo", 409);
+    if (!config.projects.some((p) => p.id === task.projectId))
+      fail("This task belongs to an archived workspace", 409);
+    const paths = new Set(task.changes.map((c) => c.path));
+    const later = store
+      .tasks()
+      .filter(
+        (t) =>
+          t.id !== task.id &&
+          t.projectId === task.projectId &&
+          !t.revertedAt &&
+          !!t.startedAt &&
+          !!task.startedAt &&
+          t.startedAt > task.startedAt &&
+          t.changes?.some((c) => paths.has(c.path)),
+      );
+    if (later.length)
+      fail(
+        `Later tasks changed the same files: ${later.map((t) => t.reference || t.title).join(", ")}. Revert those first.`,
+        409,
+      );
+    const response = await manager.worker("/checkpoints/restore", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectId: task.projectId,
+        ref: task.checkpointRef,
+        changes: task.changes,
+      }),
+      signal: AbortSignal.timeout(150000),
+    });
+    const result = (await response.json()) as {
+      restored: number;
+      undoRef: string;
+    };
+    store.patch(task.id, {
+      revertedAt: new Date().toISOString(),
+      revertUndoRef: result.undoRef,
+    });
+    store.event(
+      task.id,
+      "task.reverted",
+      `Owner reverted ${result.restored} file change${result.restored === 1 ? "" : "s"} from this task. The state before the revert is saved as checkpoint ${result.undoRef}.`,
+    );
     res.json(store.task(task.id));
   });
   app.post("/api/tasks/:id/escalate", (req, res) => {

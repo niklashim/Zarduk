@@ -380,6 +380,8 @@ export class Store {
         | "changeError"
         | "routing"
         | "checkpointRef"
+        | "revertedAt"
+        | "revertUndoRef"
         | "approvedAt"
         | "retryCount"
         | "parentTaskId"

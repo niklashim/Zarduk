@@ -204,7 +204,11 @@ computer without you. Choose **All routine work** to also approve Codex manager
 routing, cloud runs and workspace edits. Writable runs still create a
 checkpoint. High-risk changes and final epic sign-off always need you.
 
-Task history shows reported usage, exit status, and available diffs.
+Task history shows reported usage, exit status, and available diffs. Use
+**Revert changes…** on a finished task to restore the files it changed from its
+pre-run checkpoint (files it added are removed; nothing else is touched). The
+current state is saved as a checkpoint first, and a revert is refused if a later
+task changed the same files.
 **Clear history** hides eligible finished tasks and **Restore history** brings
 them back. If a run is interrupted, review its logs and any partial edits
 before retrying.

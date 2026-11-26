@@ -9,7 +9,7 @@ import type { ChildProcess } from "node:child_process";
 import { config } from "./config.js";
 import { projectPath, snapshotFiles } from "./files.js";
 import { startProcess, stopProcess } from "./process.js";
-import { checkpoint } from "./checkpoints.js";
+import { checkpoint, restoreCheckpoint } from "./checkpoints.js";
 import { discoverAgents } from "./agents.js";
 import { canonicalDev, devRoles } from "../../../packages/shared/src/devs.js";
 import { installedModels } from "./models.js";
@@ -117,6 +117,37 @@ if (process.getuid?.() === 0) {
 }
 const app = express();
 app.use(express.json({ limit: "40kb" }));
+// Undo one finished task's file changes from its pre-run checkpoint.
+app.post("/checkpoints/restore", async (req, res) => {
+  const input = z
+    .object({
+      projectId: z.string().min(1).max(80),
+      ref: z.string().max(200),
+      changes: z
+        .array(
+          z
+            .object({
+              path: z.string().min(1).max(1000),
+              kind: z.enum(["added", "modified", "deleted"]),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(5000),
+    })
+    .strict()
+    .parse(req.body);
+  if (runs.size) {
+    res.status(409).json({ error: "A run is active; revert after it stops" });
+    return;
+  }
+  const project = config.projects.find((p) => p.id === input.projectId);
+  if (!project) {
+    res.status(404).json({ error: "Unknown project" });
+    return;
+  }
+  res.json(await restoreCheckpoint(project, input.ref, input.changes));
+});
 const runs = new Map<
   string,
   { child: ChildProcess; stopping: boolean; stopped?: Promise<void> }

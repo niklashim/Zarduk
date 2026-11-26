@@ -3,6 +3,7 @@ import { expect, requireLive, test } from "./support/fixtures.js";
 test("@live the single-task API still prepares persistent review tasks without execution", async ({
   page,
   request,
+  studio,
 }) => {
   // The Project Manager model routes and plans each request for real.
   requireLive();
@@ -17,10 +18,8 @@ test("@live the single-task API still prepares persistent review tasks without e
   const owned: string[] = [];
   try {
     await page.goto("/");
-    const state = await (await request.get("/api/state")).json();
-    const room = state.organization.departments.find(
-      (d: { id: string }) => d.id === "studio",
-    );
+    // Its own room with the General team, so the manager has specialists.
+    const room = studio.room;
     await page
       .getByRole("combobox", { name: "Selected department", exact: true })
       .selectOption(room.id);
@@ -28,9 +27,25 @@ test("@live the single-task API still prepares persistent review tasks without e
       .getByRole("navigation")
       .getByRole("button", { name: "Tasks", exact: true })
       .click();
+    // The cloud half needs a connected, enabled Codex subscription.
+    const cloud = connection.connected && connection.enabled;
+    if (!cloud)
+      test
+        .info()
+        .annotations.push({
+          type: "note",
+          description: "Codex not connected: cloud preparation not checked",
+        });
     for (const [mode, prompt] of [
       ["local", "Review a short description for clarity"],
-      ["codex", "Investigate a complex multi-file bug; propose a scoped fix"],
+      ...(cloud
+        ? [
+            [
+              "codex",
+              "Investigate a complex multi-file bug; propose a scoped fix",
+            ],
+          ]
+        : []),
     ]) {
       const text = `Browser preparation check ${Date.now()}: ${prompt}. Plan only; execution requires separate approval.`;
       const response = await request.post("/api/studio/requests", {

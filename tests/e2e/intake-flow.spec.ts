@@ -199,9 +199,16 @@ test("@live a real saved specialist plan is visible in Tasks and World without s
       exact: true,
     }),
   ).toContainText("Approval");
-  expect(await (await request.get(`/api/tasks/${task.id}`)).json()).toEqual(
-    task,
-  );
+  // Viewing the plan must not change or start the task. (The live snapshot is
+  // a slim card, so compare the fields that matter rather than whole objects.)
+  expect(
+    await (await request.get(`/api/tasks/${task.id}`)).json(),
+  ).toMatchObject({
+    id: task.id,
+    state: "awaiting_approval",
+    startedAt: null,
+    intake: { plan: { summary: task.intake.plan.summary } },
+  });
 });
 
 test("Codex manager approval discloses what is sent and has a separate control", async ({

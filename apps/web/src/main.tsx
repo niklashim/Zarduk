@@ -13,6 +13,7 @@ import {
 } from "../../../packages/shared/src/context.js";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { localAgentTemplateId } from "../../../packages/shared/src/local-agents.js";
+import { isCoordinator } from "../../../packages/shared/src/devs.js";
 import { applyTheme, notifyOwner } from "./preferences.js";
 import { SettingsPanel } from "./settings-panel.js";
 import { ProfileSwapNotice } from "./profile-swap-notice.js";
@@ -519,11 +520,10 @@ function App() {
     state.organization?.instances.filter(
       (a) => a.departmentId === departmentId && !a.removedAt && a.enabled,
     ) || [];
-  const roomSpecialists = roomMembers.filter(
-    (a) =>
-      state.organization?.templates.find((t) => t.id === a.templateId)
-        ?.baseRole !== "dev_manager",
-  );
+  const roomSpecialists = roomMembers.filter((a) => {
+    const t = state.organization?.templates.find((t) => t.id === a.templateId);
+    return !t || !isCoordinator(t);
+  });
   // "Project Manager, Developer and 7 more": a sentence, not the whole roster.
   const teamSummary = (() => {
     const names = [
@@ -1440,7 +1440,7 @@ function App() {
                             state.organization?.templates.some(
                               (template) =>
                                 template.id === member.templateId &&
-                                template.baseRole !== "dev_manager",
+                                !isCoordinator(template),
                             ),
                         )
                       : []

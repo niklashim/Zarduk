@@ -293,12 +293,21 @@ and instruction revisions. Open **Instructions & configuration** to edit
 `agent.md`, review changes, or restore a previous revision. Existing tasks
 retain their original assignment snapshots.
 
-- **Restricted tools** provides a constrained set of tools for work in the
-  authorized project.
-- **Project tools** enables file edits, terminal commands, and web access in the
-  Docker worker. Use this mode with trusted projects and task instructions.
-  Tools can reach paths mounted in the worker, and the selected project is its
-  working directory.
+Each agent has one of three access levels (**Agents → Instructions &
+configuration**):
+
+- **Read only:** reads the project; no terminal, no file edits.
+- **Read + run commands:** can run tests, builds and linters in the Docker
+  worker but has no edit tools. Commands can still change files, so these runs
+  always save a checkpoint first and need your consent like edits do. QA
+  Testers, Code Reviewers and Security Reviewers get this in project rooms.
+- **Read, edit and run commands:** full project tools: file edits, terminal
+  and web access in the Docker worker. Use it with trusted projects.
+
+Project rooms give specialists edit access and reviewers "read + run commands";
+the Project Manager always stays read-only because it only coordinates. In
+restricted rooms everyone is read-only. Tools reach paths mounted in the
+worker, and the selected project is the working directory.
 
 Profiles guide agent behavior. Tool access, image or audio generation, and
 validation capabilities come from the configured runtime and providers.

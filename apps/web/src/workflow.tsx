@@ -1,3 +1,4 @@
+import { permissionMode } from "../../../packages/shared/src/permissions.js";
 import { useEffect, useState, useRef } from "react";
 import {
   ArrowRight,
@@ -497,9 +498,12 @@ export function ApprovalRequest({
             : task.assignment
               ? task.assignment.readOnly
                 ? "Read-only scope"
-                : task.assignment.permissions.tools === "project"
-                  ? "Project tools · files, terminal, internet"
-                  : "Workspace edits"
+                : {
+                    commands: "Read + run commands (checkpointed)",
+                    edit: "Project tools · files, terminal, internet",
+                    "edit-restricted": "Workspace edits",
+                    read: "Read-only scope",
+                  }[permissionMode(task.assignment.permissions)]
               : "Review workspace scope"}
         </span>
       </div>

@@ -5,6 +5,7 @@ import { StudioEpics } from "./studio-epics.js";
 import type { RoutingDecision } from "../../../packages/shared/src/types.js";
 import { createStudio } from "./studios.js";
 import { suggestTeamFor } from "./team-suggestions.js";
+import { GUIDANCE_READ_CHARS, readGuidance } from "./project-guidance.js";
 import { swapTarget } from "../../../packages/shared/src/profile-swaps.js";
 import {
   previewTeamUpgrade,
@@ -144,6 +145,37 @@ export function organizationApi(
   migrateGeneralWorkspace(store, fresh);
   installAgencyLibrary(store);
   recoverAgencyImports(store);
+  app.get("/api/projects/:id/guidance", async (req, res) => {
+    const project =
+      config.projects.find((p) => p.id === req.params.id) ||
+      fail("Unknown project", 404);
+    res.json({
+      ...(await readGuidance(project)),
+      readChars: GUIDANCE_READ_CHARS,
+    });
+  });
+  app.post("/api/projects/:id/guidance", async (req, res) => {
+    const input = z
+      .object({
+        markdown: z.string().max(200000),
+        expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .strict()
+      .parse(req.body);
+    if (!config.projects.some((p) => p.id === req.params.id))
+      fail("Unknown project", 404);
+    const response = await manager.worker("/projects/guidance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectId: req.params.id, ...input }),
+    });
+    store.event(
+      null,
+      "project.guidance_updated",
+      `Owner updated AGENTS.md for workspace ${req.params.id}. New tasks use it; earlier tasks keep the version they ran with.`,
+    );
+    res.json({ ...(await response.json()), readChars: GUIDANCE_READ_CHARS });
+  });
   app.post("/api/projects/browse", async (req, res) => {
     if (config.executionBackend !== "opencode-v2")
       fail("Project browser requires the OpenCode Docker backend", 409);

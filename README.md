@@ -250,6 +250,12 @@ it offers the reverse, back to the full library profiles. Agents keep their
 name, model, permissions and history, and edited instructions are only
 replaced if you confirm it.
 
+Every agent in a project reads the project's `AGENTS.md` before its own
+profile, and it takes precedence over the profile. Edit it in **Settings &
+Connectors → Project guidance**: conventions, commands to run, things to avoid.
+Agents read the first 12,000 characters. Saving never overwrites a version
+changed elsewhere in the meantime.
+
 An agent instance belongs to one room and has its own model, permissions, skills,
 and instruction revisions. Open **Instructions & configuration** to edit
 `agent.md`, review changes, or restore a previous revision. Existing tasks

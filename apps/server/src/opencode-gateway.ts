@@ -23,6 +23,7 @@ import {
   specialistSessionPrompt,
 } from "./opencode-session.js";
 import { checkpoint, restoreCheckpoint } from "./checkpoints.js";
+import { writeGuidance } from "./project-guidance.js";
 import { pinContext, pinnedContext, runtimeModel } from "./context-models.js";
 import { fitRoleProfile, reviewedTaskMaxChars } from "./specialist-context.js";
 import { redactSecrets } from "../../../packages/shared/src/secrets.js";
@@ -430,6 +431,24 @@ app.post("/projects/browse", async (q, r) => {
     .strict()
     .parse(q.body);
   r.json(await projects.browse(relativePath));
+});
+// Owner edits of the project's shared agent guidance (AGENTS.md). Studio's
+// project mount is read-only, so writes go through the worker.
+app.post("/projects/guidance", async (q, r) => {
+  const input = z
+    .object({
+      projectId: z.string().min(1).max(80),
+      markdown: z.string().max(200000),
+      expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    })
+    .strict()
+    .parse(q.body);
+  const project =
+    config.projects.find((p) => p.id === input.projectId) ||
+    (() => {
+      throw Object.assign(Error("Unknown project"), { status: 404 });
+    })();
+  r.json(await writeGuidance(project, input.markdown, input.expectedDigest));
 });
 app.post("/projects/register", async (q, r) => {
   const { relativePath } = z

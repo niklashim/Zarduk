@@ -16,6 +16,7 @@ import { localAgentTemplateId } from "../../../packages/shared/src/local-agents.
 import { applyTheme, notifyOwner } from "./preferences.js";
 import { SettingsPanel } from "./settings-panel.js";
 import { ProfileSwapNotice } from "./profile-swap-notice.js";
+import { ProjectGuidance } from "./project-guidance.js";
 
 // Apply the saved theme before the first paint to avoid a colour flash.
 applyTheme();
@@ -1983,6 +1984,14 @@ function App() {
         {page === "Connectors" && (
           <Panel title="Settings" icon={Settings2}>
             <SettingsPanel />
+          </Panel>
+        )}
+        {page === "Connectors" && project && (
+          <Panel title="Project guidance (AGENTS.md)" icon={FolderGit2}>
+            <ProjectGuidance
+              projectId={project.id}
+              projectName={project.name}
+            />
           </Panel>
         )}
         {page === "Connectors" && (

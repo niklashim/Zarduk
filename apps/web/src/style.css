@@ -3487,3 +3487,15 @@ select[aria-label="Project tool access"] {
   flex-wrap: wrap;
   margin-top: 8px;
 }
+
+.project-guidance textarea {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  resize: vertical;
+  box-sizing: border-box;
+}
+.fit-badge.fit-tiny {
+  color: #f2cc8c;
+  border-color: #f2cc8c55;
+}

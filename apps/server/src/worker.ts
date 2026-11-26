@@ -10,6 +10,7 @@ import { config } from "./config.js";
 import { projectPath, snapshotFiles } from "./files.js";
 import { startProcess, stopProcess } from "./process.js";
 import { checkpoint, restoreCheckpoint } from "./checkpoints.js";
+import { writeGuidance } from "./project-guidance.js";
 import { discoverAgents } from "./agents.js";
 import { canonicalDev, devRoles } from "../../../packages/shared/src/devs.js";
 import { installedModels } from "./models.js";
@@ -116,7 +117,24 @@ if (process.getuid?.() === 0) {
   process.setuid?.(1000);
 }
 const app = express();
-app.use(express.json({ limit: "40kb" }));
+app.use(express.json({ limit: "250kb" }));
+// Owner edits of the project's shared agent guidance (AGENTS.md).
+app.post("/projects/guidance", async (req, res) => {
+  const input = z
+    .object({
+      projectId: z.string().min(1).max(80),
+      markdown: z.string().max(200000),
+      expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    })
+    .strict()
+    .parse(req.body);
+  const project = config.projects.find((p) => p.id === input.projectId);
+  if (!project) {
+    res.status(404).json({ error: "Unknown project" });
+    return;
+  }
+  res.json(await writeGuidance(project, input.markdown, input.expectedDigest));
+});
 // Undo one finished task's file changes from its pre-run checkpoint.
 app.post("/checkpoints/restore", async (req, res) => {
   const input = z

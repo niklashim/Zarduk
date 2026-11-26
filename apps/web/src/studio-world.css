@@ -118,12 +118,14 @@
   stroke-dasharray: 4 4;
 }
 .world-hotspot:focus-visible > rect:first-of-type,
-.world-hotspot:hover > rect:first-of-type {
-  stroke: hsl(var(--nh, 275.8) calc(var(--nk, 1) * 100%) 88.8%);
+.world-hotspot:hover > rect:first-of-type,
+.world-hotspot:focus-visible .world-task-board > rect:first-of-type,
+.world-hotspot:hover .world-task-board > rect:first-of-type {
+  stroke: hsl(var(--nh, 275.8) calc(var(--nk, 1) * 100%) 88.8%) !important;
 }
 .dev-character:hover .actor-name rect,
-.dev-character:focus-visible .actor-name rect {
-  fill: hsl(var(--nh, 277.9) calc(var(--nk, 1) * 27.9%) 26.7%);
+.dev-character:focus-visible .actor-name rect:first-child {
+  fill: hsl(var(--nh, 277.9) calc(var(--nk, 1) * 27.9%) 26.7%) !important;
   stroke: hsl(var(--nh, 288.6) calc(var(--nk, 1) * 84%) 90.2%);
   stroke-width: 3;
 }
@@ -360,15 +362,177 @@
 .inspector-board {
   margin-top: 20px;
 }
-.inspector-board button {
+.inspector-board > p {
+  margin-top: 8px;
+}
+.board-item {
+  margin: 8px 0;
+  border: 1px solid hsl(var(--nh, 277.1) calc(var(--nk, 1) * 28.3%) 23.5%);
+  border-radius: 6px;
+  background: hsl(var(--nh, 271.4) calc(var(--nk, 1) * 29.6%) 13.9%);
+}
+.board-item.owner {
+  border-color: #8a6b3c;
+  box-shadow: inset 3px 0 0 #efbc72;
+}
+.board-item-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.badge.owner-turn {
+  background: #3d2c23;
+  color: #f3cf8f;
+  border: 1px solid #8a6b3c;
+}
+.board-owner {
+  border: 1px solid #8a6b3c;
+  border-radius: 8px;
+  background: hsl(30 35% 12%);
+  padding: 10px 12px;
+  margin: 0 0 14px;
+}
+.inspector-scroll .board-owner h3,
+.inspector-scroll .board-owner h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: #f3cf8f;
+}
+.board-owner ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.board-owner li {
+  display: grid;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.board-owner li strong {
+  color: hsl(var(--nh, 278.7) calc(var(--nk, 1) * 52.5%) 88.4%);
+  font-weight: 600;
+}
+.board-owner li span,
+.inspector-scroll .board-owner p {
+  color: #dcc39a;
+  margin: 0;
+}
+.board-stages {
+  padding: 0 13px 12px;
+}
+.world-epic .board-stages {
+  padding: 0;
+  margin: 12px 0;
+}
+.board-stage-progress {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-bottom: 8px;
+}
+.board-stage-progress small {
+  margin-left: 6px;
+  font-size: 9px;
+  color: hsl(var(--nh, 277.6) calc(var(--nk, 1) * 24.2%) 58.6%);
+}
+.stage-pip {
+  width: 18px;
+  height: 5px;
+  border-radius: 1px;
+  background: #6f6585;
+}
+.stage-pip.active {
+  background: #73e1b0;
+}
+.stage-pip.waiting {
+  background: #efbc72;
+}
+.stage-pip.done {
+  background: #87daa4;
+}
+.stage-pip.attention {
+  background: #f18a9d;
+}
+.board-stages ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.board-stage {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: hsl(var(--nh, 275.1) calc(var(--nk, 1) * 27.5%) 70.8%);
+  line-height: 1.4;
+}
+.stage-number {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 9px;
+  background: hsl(var(--nh, 265.7) calc(var(--nk, 1) * 16.7%) 20%);
+  border: 1px solid hsl(var(--nh, 271) calc(var(--nk, 1) * 22.8%) 30%);
+}
+.board-stage.done .stage-number {
+  border-color: #4f8a66;
+  color: #87daa4;
+}
+.board-stage.active .stage-number {
+  border-color: #3f8f6e;
+  color: #73e1b0;
+}
+.board-stage.waiting .stage-number {
+  border-color: #8a6b3c;
+  color: #efbc72;
+}
+.board-stage.attention .stage-number {
+  border-color: #8a4757;
+  color: #f18a9d;
+}
+.stage-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stage-name .text-button {
+  padding: 0;
+  font-size: 11px;
+  text-align: left;
+}
+.stage-status {
+  font-size: 9px;
+  white-space: nowrap;
+}
+.board-stage.done .stage-status {
+  color: #87daa4;
+}
+.board-stage.active .stage-status {
+  color: #73e1b0;
+}
+.board-stage.waiting .stage-status {
+  color: #efbc72;
+  font-weight: 600;
+}
+.board-stage.attention .stage-status {
+  color: #f18a9d;
+}
+.inspector-board .board-item > button {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   width: 100%;
   padding: 13px;
-  background: hsl(var(--nh, 271.4) calc(var(--nk, 1) * 29.6%) 13.9%);
-  border: 1px solid hsl(var(--nh, 277.1) calc(var(--nk, 1) * 28.3%) 23.5%);
-  margin: 8px 0;
+  background: transparent;
+  border: 0;
+  margin: 0;
   border-radius: 6px;
   color: hsl(var(--ah, 277.8) calc(var(--ak, 1) * 51.1%) 82.4%);
   text-align: left;
@@ -894,8 +1058,8 @@
 }
 .world-agent-remove:hover rect,
 .world-agent-remove:focus rect {
-  fill: #793e5b;
-  stroke: #ffe0ec;
+  fill: #793e5b !important;
+  stroke: #ffe0ec !important;
 }
 .world-agent-remove:focus {
   outline: none;

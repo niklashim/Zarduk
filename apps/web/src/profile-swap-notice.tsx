@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRightLeft, X } from "lucide-react";
 import type {
   AgentInstance,
@@ -7,6 +7,12 @@ import type {
 import { swapTarget } from "../../../packages/shared/src/profile-swaps.js";
 import { fitForTokens } from "../../../packages/shared/src/local-agents.js";
 import { studioRequest } from "./director.js";
+import {
+  SWAP_REOPEN,
+  SWAP_REOPEN_KEY,
+  addNotification,
+  removeNotifications,
+} from "./notification-center.js";
 
 const tokens = (t: AgentTemplate) =>
   (t as AgentTemplate & { instructionTokens?: number }).instructionTokens ??
@@ -56,12 +62,45 @@ export function ProfileSwapNotice({
     .join(",");
   const storageKey = `zarduk.swapDismissed.${roomId}.${mode}`;
   const [dismissed, setDismissed] = useState(() => readDismissed(storageKey));
-  const [open, setOpen] = useState(false);
+  // Opened from the notification history before this popup was on screen.
+  const [open, setOpen] = useState(() => {
+    try {
+      if (localStorage.getItem(SWAP_REOPEN_KEY) !== `${roomId}.${mode}`)
+        return false;
+      localStorage.removeItem(SWAP_REOPEN_KEY);
+      return true;
+    } catch {
+      return false;
+    }
+  });
   const [selected, setSelected] = useState<string[] | null>(null);
   const [replaceEdited, setReplaceEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const chosen = selected ?? suggestions.map((s) => s.agent.id);
+  const isThisRoom = (e: { kind: string; roomId?: string; mode?: string }) =>
+    e.kind === "swap" && e.roomId === roomId && e.mode === mode;
+  // The notification history can reopen a suggestion the owner closed.
+  useEffect(() => {
+    const reopen = (event: Event) => {
+      const detail = (event as CustomEvent<{ roomId: string; mode: string }>)
+        .detail;
+      if (detail.roomId !== roomId || detail.mode !== mode) return;
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {
+        /* nothing stored */
+      }
+      setDismissed(null);
+      setOpen(true);
+    };
+    window.addEventListener(SWAP_REOPEN, reopen);
+    return () => window.removeEventListener(SWAP_REOPEN, reopen);
+  }, [roomId, mode, storageKey]);
+  // Nothing left to switch (done here or by hand): drop the stale entry.
+  useEffect(() => {
+    if (!suggestions.length) removeNotifications(isThisRoom);
+  }, [suggestions.length, roomId, mode]);
   if (!suggestions.length || readDismissed(storageKey) === signature)
     return null;
   if (dismissed === signature) return null;
@@ -73,6 +112,17 @@ export function ProfileSwapNotice({
       /* dismissal lasts for this view only */
     }
     setDismissed(signature);
+    // Keep it findable: closing files it in the notification history.
+    addNotification({
+      id: `swap-${roomId}-${mode}`,
+      kind: "swap",
+      roomId,
+      mode,
+      title: toLocal
+        ? `Switch ${suggestions.length} agent${suggestions.length === 1 ? "" : "s"} to compact local profiles`
+        : "Switch agents to full profiles for Cloud",
+      body: `${roomName}: ${suggestions.map((s) => `${s.agent.name} → ${s.target.name}`).join(", ")}`,
+    });
   };
   const apply = async () => {
     setBusy(true);
@@ -90,7 +140,10 @@ export function ProfileSwapNotice({
     setBusy(false);
     await onChanged();
     if (failed.length) setError(failed.join(" "));
-    else setOpen(false);
+    else {
+      setOpen(false);
+      removeNotifications(isThisRoom);
+    }
   };
   return (
     <aside

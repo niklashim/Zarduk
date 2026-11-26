@@ -17,6 +17,7 @@ import { applyTheme, notifyOwner } from "./preferences.js";
 import { SettingsPanel } from "./settings-panel.js";
 import { ProfileSwapNotice } from "./profile-swap-notice.js";
 import { ProjectGuidance } from "./project-guidance.js";
+import { NotificationCenter, addNotification } from "./notification-center.js";
 
 // Apply the saved theme before the first paint to avoid a colour flash.
 applyTheme();
@@ -486,6 +487,13 @@ function App() {
   );
   const [addingStarterTeam, setAddingStarterTeam] = useState(false);
   const [confirmRevert, setConfirmRevert] = useState<string>();
+  // A swap suggestion reopened from the notification history, shown for its
+  // own mode without changing the header's Local/Cloud choice.
+  const [swapReview, setSwapReview] = useState<{
+    roomId: string;
+    mode: "local" | "cloud";
+  }>();
+  useEffect(() => setSwapReview(undefined), [executionMode]);
   const addStarterTeam = async () => {
     if (!currentRoom) return;
     setAddingStarterTeam(true);
@@ -546,14 +554,22 @@ function App() {
     const seen = waitingForOwner.current;
     waitingForOwner.current = new Set(waiting.map((t) => t.id));
     if (!seen) return;
-    for (const t of waiting.filter((t) => !seen.has(t.id)))
-      notifyOwner(
-        t.epic?.phase === "awaiting_owner"
-          ? "Epic ready for your sign-off"
-          : "Waiting for your approval",
-        `${t.title}${t.assignment?.instanceName ? ` · ${t.assignment.instanceName}` : ""}`,
-        `zarduk-${t.id}`,
-      );
+    for (const t of waiting.filter((t) => !seen.has(t.id))) {
+      const signoff = t.epic?.phase === "awaiting_owner";
+      const title = signoff
+        ? "Epic ready for your sign-off"
+        : "Waiting for your approval";
+      const body = `${t.title}${t.assignment?.instanceName ? ` · ${t.assignment.instanceName}` : ""}`;
+      // Always kept in the in-app history; a browser notification is opt-in.
+      addNotification({
+        id: `${signoff ? "signoff" : "approval"}-${t.id}`,
+        kind: signoff ? "signoff" : "approval",
+        title,
+        body,
+        taskId: t.id,
+      });
+      notifyOwner(title, body, `zarduk-${t.id}`);
+    }
   }, [state.tasks, loading]);
   const project = state.projects.find((p) => p.id === projectId);
   const autoApprovalScope = state.autoApprovalScopes?.find(
@@ -1086,6 +1102,13 @@ function App() {
             health={health}
             onChanged={refreshHealth}
             onError={setError}
+          />
+          <NotificationCenter
+            onOpenTask={(id) => openRun(id)}
+            onOpenRoom={(roomId, mode) => {
+              if (roomId !== departmentId) switchDepartment(roomId);
+              setSwapReview({ roomId, mode });
+            }}
           />
           <button
             className="icon-button"
@@ -2165,8 +2188,14 @@ function App() {
       )}
       {currentRoom && state.organization && (
         <ProfileSwapNotice
-          key={`${currentRoom.id}-${executionMode}`}
-          mode={executionMode === "local" ? "local" : "cloud"}
+          key={`${currentRoom.id}-${swapReview?.roomId === currentRoom.id ? swapReview.mode : executionMode}`}
+          mode={
+            swapReview?.roomId === currentRoom.id
+              ? swapReview.mode
+              : executionMode === "local"
+                ? "local"
+                : "cloud"
+          }
           roomId={currentRoom.id}
           roomName={currentRoom.name}
           members={roomMembers}

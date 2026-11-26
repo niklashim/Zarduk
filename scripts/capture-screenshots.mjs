@@ -3,8 +3,7 @@
 //
 //   npm run docs:screenshots
 //
-// Needs Docker, and Ollama on this Mac for the Room Chat reply (skipped with a
-// note if no local model answers). Your running Studio is never touched; the
+// Needs Docker. Your running Studio is never touched; the
 // throwaway stack, its volumes and images are removed afterwards.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -76,25 +75,6 @@ try {
       specialistId: agent(who),
       prompt,
     });
-  // A real Project Manager reply for Room Chat (local model).
-  let chat = false;
-  try {
-    await api("/chat", {
-      projectId: "workspace",
-      departmentId: department.id,
-      executionMode: "local",
-      content: "Who on the team should handle the checkout page redesign?",
-    });
-    for (let i = 0; i < 60 && !chat; i++) {
-      await wait(3000);
-      const messages = (await api("/state")).messages || [];
-      chat = messages.some(
-        (m) => m.role === "assistant" && m.state === "completed" && m.content,
-      );
-    }
-  } catch (error) {
-    console.warn(`Room Chat reply skipped: ${error.message}`);
-  }
   await wait(3000);
   const script = path.join(sandbox, "shots.mjs");
   writeFileSync(
@@ -127,10 +107,6 @@ await shot("connectors", "Settings & Connectors");
 await browser.close();
 `,
   );
-  if (!chat)
-    console.warn(
-      "No Room Chat reply arrived; room-chat.png shows the empty room.",
-    );
   status = compose(
     "run",
     "--rm",

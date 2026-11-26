@@ -16,7 +16,7 @@ dashboard, the pixel office, or Room Chat.
   auto-approve level), writable runs are checkpointed and can be reverted, and a
   notification history keeps track of what waits for you.
 
-![Studio World showing a demo team, task board, and Ollama and OpenCode stations](docs/screenshots/studio-world.png)
+![Studio World with a six-agent Web Shop team at their desks, three tasks waiting for approval on the task board, and the Ollama and OpenCode stations](docs/screenshots/studio-world.png)
 
 ## Quick start
 
@@ -140,7 +140,7 @@ does.
 
 ### Room Chat
 
-![Room Chat showing the UI Designer’s checkout screenshot and the Project Shepherd’s QA handoff](docs/screenshots/room-chat.png)
+![Room Chat in the Web Shop room: the Frontend Developer, QA Tester and UI Designer each report a task ready for owner approval](docs/screenshots/room-chat.png)
 
 Room Chat follows the selected room and workspace. Agents post when work starts
 and finishes, and the feed shows reports, approvals, and screenshots captured
@@ -167,35 +167,35 @@ a QA handoff when an eligible reviewer is in the room.
 <details>
 <summary>Studio dashboard</summary>
 
-![Studio dashboard with the epic composer, agent activity, and current work](docs/screenshots/studio.png)
+![Studio dashboard with the quick task and epic composers and current work](docs/screenshots/studio.png)
 
 </details>
 
 <details>
 <summary>Agents and the template library</summary>
 
-![Agents page showing the demo room’s roster and available templates](docs/screenshots/agents.png)
+![Agents page with the room's team and the agent library with size tags](docs/screenshots/agents.png)
 
 </details>
 
 <details>
 <summary>Tasks and the epic board</summary>
 
-![Tasks page showing the Project Manager conversation, a completed checkout stage, and QA awaiting approval](docs/screenshots/tasks.png)
+![Tasks page listing three tasks awaiting approval](docs/screenshots/tasks.png)
 
 </details>
 
 <details>
 <summary>Execution logs</summary>
 
-![Logs page showing task events and execution activity for the demo room](docs/screenshots/logs.png)
+![Logs page showing task events for the demo room](docs/screenshots/logs.png)
 
 </details>
 
 <details>
-<summary>Connectors and model settings</summary>
+<summary>Settings & Connectors</summary>
 
-![Provider setup cards and OpenCode worker settings on a fresh installation](docs/screenshots/connectors.png)
+![Settings & Connectors with themes, agent library and notification settings](docs/screenshots/connectors.png)
 
 </details>
 

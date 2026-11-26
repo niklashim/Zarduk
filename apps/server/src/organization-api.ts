@@ -9,6 +9,7 @@ import { createStudio } from "./studios.js";
 import { suggestTeamFor } from "./team-suggestions.js";
 import { GUIDANCE_READ_CHARS, readGuidance } from "./project-guidance.js";
 import { swapTarget } from "../../../packages/shared/src/profile-swaps.js";
+import { instructionHistory } from "./instructions.js";
 import {
   previewTeamUpgrade,
   applyTeamUpgrade,
@@ -418,19 +419,26 @@ export function organizationApi(
       .find((t) => t?.id === input.templateId);
     if (!allowed)
       fail("That profile isn't a local/cloud counterpart of this agent", 409);
-    const custom =
-      template.version.startsWith("owner-") &&
-      !template.version.startsWith("owner-studio-");
+    // Edited = the owner approved an instruction change that produced this
+    // agent's current profile (version names alone are not reliable).
+    const custom = instructionHistory(store, instance.id).some(
+      (r) => r.status === "approved" && r.templateId === template.id,
+    );
     if (custom && !input.discardCustomInstructions)
       fail(
         `${instance.name} has edited instructions. Confirm replacing them, or edit the new profile afterwards.`,
         409,
       );
-    const saved = saveInstance(store, {
-      ...instance,
-      templateId: allowed.id,
-      updatedAt: new Date().toISOString(),
-    });
+    const saved = saveInstance(
+      store,
+      {
+        ...instance,
+        templateId: allowed.id,
+        updatedAt: new Date().toISOString(),
+      },
+      false,
+      { allowTemplateChange: true },
+    );
     store.event(
       null,
       "agent.profile_swapped",

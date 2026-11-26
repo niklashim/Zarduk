@@ -754,6 +754,8 @@ export function saveInstance(
   store: Store,
   raw: unknown,
   approveWorkspaceEdits = false,
+  /** Only the local/cloud profile swap may rebind an agent's template. */
+  { allowTemplateChange = false } = {},
 ) {
   const a = instanceSchema.parse(raw),
     org = organization(store);
@@ -798,7 +800,7 @@ export function saveInstance(
     !approveWorkspaceEdits
   )
     fail("Explicit owner consent required for workspace edits", 403);
-  if (old && old.templateId !== a.templateId)
+  if (old && old.templateId !== a.templateId && !allowTemplateChange)
     fail(
       "Template versions are immutable bindings; create a new instance to change template",
     );

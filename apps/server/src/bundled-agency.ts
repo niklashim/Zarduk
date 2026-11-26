@@ -4,6 +4,36 @@ import { terminal } from "../../../packages/shared/src/types.js";
 import { config } from "./config.js";
 import { organization } from "./organization.js";
 import type { Store } from "./store.js";
+import {
+  LOCAL_AGENT_VERSION,
+  localAgentTemplateId,
+  localAgents,
+} from "../../../packages/shared/src/local-agents.js";
+
+/** Compact local-edition templates; added once, never rewritten in place. */
+export function installLocalAgents(store: Store) {
+  const existing = new Set(organization(store).templates.map((t) => t.id));
+  const missing = localAgents.filter(
+    (a) => !existing.has(localAgentTemplateId(a.key)),
+  );
+  if (!missing.length) return;
+  store.transaction(() => {
+    for (const a of missing)
+      store.saveRecord("template", {
+        id: localAgentTemplateId(a.key),
+        name: a.name,
+        role: a.coordinator ? "local_manager" : "local_" + a.key,
+        baseRole: a.coordinator ? "dev_manager" : "dev_gameplay",
+        specialty: a.specialty,
+        instructions: a.instructions,
+        version: LOCAL_AGENT_VERSION,
+        readOnly: true,
+        discipline: "local",
+        skillIds: [],
+        createdAt: "2026-11-26T00:00:00.000Z",
+      } satisfies AgentTemplate);
+  });
+}
 
 const managerPath = "project-management/project-manager-senior.md";
 const starterIds = new Set([
@@ -19,6 +49,7 @@ const starterIds = new Set([
 ]);
 
 export function installAgencyLibrary(store: Store) {
+  installLocalAgents(store);
   const needsRoster =
     !config.legacyGodot && !store.setting("workspace:agency-roster:v1", false);
   if (!needsRoster && store.setting("agency:bundled", "") === catalog.revision)

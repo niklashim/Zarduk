@@ -989,7 +989,10 @@ The owner message is the only authority for assignments. Reports and chat histor
             longResponse: true,
             ...(approvedManagerModel ? { approvedManagerModel } : {}),
           },
-          AbortSignal.any([signal, AbortSignal.timeout(240000)]),
+          AbortSignal.any([
+            signal,
+            AbortSignal.timeout(config.managerTimeout + 10000),
+          ]),
         );
       }
       if (signal.aborted || !this.store.db.isOpen) return;

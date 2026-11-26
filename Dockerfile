@@ -29,8 +29,29 @@ USER node
 ENTRYPOINT ["/usr/bin/tini", "-g", "--"]
 CMD ["node", "scripts/host-bridge.mjs"]
 
+# Anthropic's CLI, only for `ant auth login` (Claude Console sign-in). Pinned
+# release, verified against its published checksums.
+FROM node:24-bookworm-slim AS ant
+ARG TARGETARCH
+ARG ANT_VERSION=2.9.0
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch" in \
+      amd64) sha=69158f6a17e92e8e559e0061bea2530ac5b60976fb6d697673136d110ebe351f ;; \
+      arm64) sha=2bbccb2861c647cbad708d83921dfc3e0689233fc0f50be4745df3e973166cc9 ;; \
+      *) echo "No pinned ant build for $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/ant.tgz "https://github.com/anthropics/anthropic-cli/releases/download/v${ANT_VERSION}/ant_${ANT_VERSION}_linux_${arch}.tar.gz"; \
+    echo "$sha  /tmp/ant.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/ant.tgz -C /usr/local/bin ant; \
+    rm /tmp/ant.tgz
+
 FROM node:24-bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates tini && rm -rf /var/lib/apt/lists/*
+COPY --from=ant /usr/local/bin/ant /usr/local/bin/ant
+# Claude Console sign-in profile (mounted as a private volume in compose).
+RUN mkdir -p /home/node/.config/anthropic && chown -R node:node /home/node/.config && chmod 700 /home/node/.config/anthropic
 WORKDIR /app
 COPY --from=build /app/package*.json ./
 COPY --from=production-dependencies /app/node_modules ./node_modules

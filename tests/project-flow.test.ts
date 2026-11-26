@@ -127,23 +127,37 @@ it("free manager has no implicit local, paid, or alternative-free fallback", () 
     local,
   );
 });
-it("manager receives full saved Markdown and refuses oversized room context instead of silent truncation", () => {
-  const md = "x".repeat(22000) + "SPECIALTY_AT_END";
+it("manager receives a bounded profile summary per agent, never the whole profile", () => {
+  const md =
+    "# Designer\n\nDesigns calm, accessible interfaces for data-heavy products.\n\n## Core Mission\n" +
+    "x".repeat(22000) +
+    "\n\n## Example Deliverable\n```ts\nconst a = 1;\n```\n## Accessibility Reviews\nSPECIALTY_AT_END";
   const profiles = managerProfiles([
     {
       id: "designer",
       name: "Developer",
       description: "Generalist",
+      readOnly: true,
       profileMarkdown: md,
       instructions: "old truncated context",
     } as any,
   ]);
-  expect(profiles).toContain("SPECIALTY_AT_END");
-  expect(() =>
-    managerProfiles([
-      { id: "huge", profileMarkdown: "x".repeat(330000) } as any,
-    ]),
-  ).toThrow(/review limit/);
+  const card = JSON.parse(profiles);
+  expect(card).toMatchObject({ id: "designer", access: "read-only" });
+  expect(card.profileSummary).toContain("Designs calm, accessible interfaces");
+  // Headings describe focus; example/deliverable sections are noise.
+  expect(card.profileSummary).toContain("Core Mission; Accessibility Reviews");
+  expect(card.profileSummary).not.toContain("Example");
+  expect(profiles.length).toBeLessThan(1000);
+  // Even a huge room stays small instead of failing.
+  expect(
+    managerProfiles(
+      Array.from(
+        { length: 12 },
+        (_, i) => ({ id: `a${i}`, profileMarkdown: md }) as any,
+      ),
+    ).length,
+  ).toBeLessThan(12000);
 });
 it("room-scoped delegation reads agent.md and selected workspace; project selection grants team tools without mutating historical snapshots", async () => {
   const original = { ...config };
@@ -177,7 +191,9 @@ it("room-scoped delegation reads agent.md and selected workspace; project select
     managerCalls++;
     expect(q.headers.authorization).toBe("Bearer fixture-only");
     const messages = q.body.messages;
-    expect(messages[0].content).toContain("FULL_VECTOR_PROFILE_TAIL");
+    // The manager gets a bounded summary; the executor gets the full profile.
+    expect(messages[0].content).toContain("Vector artwork specialist.");
+    expect(messages[0].content).not.toContain("FULL_VECTOR_PROFILE_TAIL");
     expect(messages[0].content).not.toContain('"id":"infra_network"');
     expect(messages[0].content).toContain('"workspace":"game"');
     r.json({

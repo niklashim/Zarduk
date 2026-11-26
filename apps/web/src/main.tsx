@@ -12,6 +12,15 @@ import {
   departmentOf,
 } from "../../../packages/shared/src/context.js";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { localAgentTemplateId } from "../../../packages/shared/src/local-agents.js";
+import { applyTheme } from "./preferences.js";
+import { SettingsPanel } from "./settings-panel.js";
+
+// Apply the saved theme before the first paint to avoid a colour flash.
+applyTheme();
+/** Display names where they differ from the internal page key. */
+const pageLabel = (page: string) =>
+  page === "Connectors" ? "Settings & Connectors" : page;
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -277,23 +286,38 @@ function App() {
   const bottom = useRef<HTMLDivElement>(null);
   const chatScroll = useRef<HTMLDivElement>(null);
   const followChat = useRef(true);
+  // Background polls report failures in the banner but clear their own
+  // message once the server answers again (user-facing errors stay put).
+  const pollError = useRef("");
+  const pollFailed = useCallback((e: unknown) => {
+    pollError.current = (e as Error).message;
+    setError(pollError.current);
+  }, []);
+  const pollRecovered = useCallback(() => {
+    if (!pollError.current) return;
+    const stale = pollError.current;
+    pollError.current = "";
+    setError((current) => (current === stale ? "" : current));
+  }, []);
   const refresh = useCallback(async () => {
     try {
       const value = await api<Snapshot>("/state");
       setState(value);
       setLoading(false);
+      pollRecovered();
     } catch (e) {
-      setError((e as Error).message);
+      pollFailed(e);
       setLoading(false);
     }
-  }, []);
+  }, [pollFailed, pollRecovered]);
   const refreshHealth = useCallback(async () => {
     try {
       setHealth(await api<Health>("/health"));
+      pollRecovered();
     } catch (e) {
-      setError((e as Error).message);
+      pollFailed(e);
     }
-  }, []);
+  }, [pollFailed, pollRecovered]);
   useEffect(() => {
     void refresh();
     void refreshHealth();
@@ -354,12 +378,35 @@ function App() {
         .then(setSettings)
         .catch((e) => setError(e.message));
   }, [page, projectId]);
+  // Only refetch when the selected run itself logs something, and then only
+  // the new rows: streamed output adds an event per line.
+  const latestRunEventId = selectedRun
+    ? state.events.findLast((e) => e.taskId === selectedRun)?.id
+    : undefined;
+  const runEventsLoaded = useRef<{ taskId: string; lastId: number }>(undefined);
+  useEffect(() => {
+    // A new selection (or history cleared under it) always starts from scratch.
+    runEventsLoaded.current = undefined;
+  }, [selectedRun]);
   useEffect(() => {
     if (!selectedRun) return;
     let current = true;
-    void api<StudioEvent[]>(`/tasks/${selectedRun}/events`)
+    const loaded = runEventsLoaded.current;
+    const after = loaded?.taskId === selectedRun ? loaded.lastId : 0;
+    if (after && latestRunEventId !== undefined && latestRunEventId <= after)
+      return;
+    void api<StudioEvent[]>(
+      `/tasks/${selectedRun}/events${after ? `?after=${after}` : ""}`,
+    )
       .then((events) => {
-        if (current) setRunEvents(events);
+        if (!current) return;
+        setRunEvents((old) =>
+          after ? [...old.filter((e) => e.id <= after), ...events] : events,
+        );
+        runEventsLoaded.current = {
+          taskId: selectedRun,
+          lastId: events.at(-1)?.id ?? after,
+        };
       })
       .catch((e) => {
         if (current) setError(e.message);
@@ -367,7 +414,7 @@ function App() {
     return () => {
       current = false;
     };
-  }, [selectedRun, state.events.at(-1)?.id]);
+  }, [selectedRun, latestRunEventId]);
   useEffect(() => {
     if (!taskModal) return;
     const handler = (e: KeyboardEvent) => {
@@ -429,6 +476,34 @@ function App() {
     state.organization?.instances.filter(
       (a) => a.departmentId === departmentId && !a.removedAt && a.enabled,
     ) || [];
+  const roomSpecialists = roomMembers.filter(
+    (a) =>
+      state.organization?.templates.find((t) => t.id === a.templateId)
+        ?.baseRole !== "dev_manager",
+  );
+  const [addingStarterTeam, setAddingStarterTeam] = useState(false);
+  const addStarterTeam = async () => {
+    if (!currentRoom) return;
+    setAddingStarterTeam(true);
+    try {
+      for (const [key, name] of [
+        ["developer", "Developer"],
+        ["qa_tester", "QA Tester"],
+      ])
+        await api("/org/instances", {
+          templateId: localAgentTemplateId(key),
+          preferredProvider,
+          departmentId: currentRoom.id,
+          name,
+        });
+      await refreshAll();
+      setGuideStep("provider");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAddingStarterTeam(false);
+    }
+  };
   const currentWork = tasks.filter(
     (t) =>
       !clearedIds.has(t.id) &&
@@ -965,7 +1040,7 @@ function App() {
           />
           <button
             className="icon-button"
-            aria-label="Connectors"
+            aria-label="Settings & Connectors"
             onClick={() => setPage("Connectors")}
           >
             <Settings2 size={17} />
@@ -976,14 +1051,14 @@ function App() {
         <nav aria-label="Main navigation">
           {nav.map((item) => (
             <button
-              aria-label={item.name}
-              title={item.name}
+              aria-label={pageLabel(item.name)}
+              title={pageLabel(item.name)}
               className={page === item.name ? "nav-item selected" : "nav-item"}
               key={item.name}
               onClick={() => setPage(item.name)}
             >
               <item.icon size={19} />
-              <span>{item.name}</span>
+              <span>{pageLabel(item.name)}</span>
               {item.name === "Tasks" && running.length > 0 && (
                 <b>{running.length}</b>
               )}
@@ -1013,7 +1088,7 @@ function App() {
               <Cpu size={31} />
             </span>
             <div>
-              <h1>{page === "Studio" ? "Zarduk" : page}</h1>
+              <h1>{page === "Studio" ? "Zarduk" : pageLabel(page)}</h1>
               <p>
                 {page === "Studio"
                   ? "What would you like to work on?"
@@ -1048,14 +1123,27 @@ function App() {
               </header>
               {guideStep === "agent" && (
                 <div>
-                  <h3>1. Give your Project Manager a specialist</h3>
+                  <h3>1. Put a team in this room</h3>
                   <p>
-                    Open the agent library, choose a destination room, and add
-                    DevOps Automator. Your manager can then delegate
-                    infrastructure work to that agent.
+                    {roomSpecialists.length
+                      ? `${currentRoom.name} has ${roomSpecialists.map((a) => a.name).join(", ")}. Add more specialists from the agent library whenever this project needs them.`
+                      : "Your Project Manager needs specialists to hand work to. Start with a Developer and a QA Tester (compact profiles that suit local models), or pick specialists from the library."}
                   </p>
+                  {!roomSpecialists.length && (
+                    <button
+                      className="button primary"
+                      disabled={addingStarterTeam}
+                      onClick={() => void addStarterTeam()}
+                    >
+                      {addingStarterTeam
+                        ? "Adding…"
+                        : "Add Developer and QA Tester"}
+                    </button>
+                  )}
                   <button
-                    className="button primary"
+                    className={
+                      roomSpecialists.length ? "button primary" : "button"
+                    }
                     onClick={() => {
                       setLibraryAgent(undefined);
                       setLibraryTab("templates");
@@ -1063,13 +1151,13 @@ function App() {
                       setLibraryOpen(true);
                     }}
                   >
-                    Find DevOps Automator
+                    Browse the agent library
                   </button>
                   <button
                     className="button"
                     onClick={() => setGuideStep("provider")}
                   >
-                    Continue without adding
+                    Continue
                   </button>
                 </div>
               )}
@@ -1779,6 +1867,11 @@ function App() {
         )}
         {page === "Logs" && activityPanel}
         {page === "Connectors" && (
+          <Panel title="Settings" icon={Settings2}>
+            <SettingsPanel />
+          </Panel>
+        )}
+        {page === "Connectors" && (
           <Panel title="Provider connections" icon={Settings2}>
             {settings ? (
               <ConnectionGuides
@@ -2167,7 +2260,7 @@ const pageDescriptions: Record<Exclude<Page, "Studio">, string> = {
   Agents: "Your team and the agents you can add.",
   Tasks: "From the first instruction to the final outcome.",
   Logs: "A live record of what happens in your workspace.",
-  Connectors: "Models, execution tools and agent configuration.",
+  Connectors: "Appearance, models, execution tools and agent configuration.",
 };
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

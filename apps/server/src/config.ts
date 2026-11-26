@@ -88,5 +88,11 @@ export const config = {
     3600000,
     Math.max(1000, Number(process.env.TASK_TIMEOUT_MS || 600000)),
   ),
+  // Single Project Manager / routing / planning generation. Slow hardware
+  // needs more; `npm run doctor -- --probe` sizes it from measured speed.
+  managerTimeout: Math.min(
+    3600000,
+    Math.max(30000, Number(process.env.MANAGER_TIMEOUT_MS || 240000)),
+  ),
   projects: getProjects(),
 };

@@ -294,6 +294,9 @@ it("returns specialist findings to the manager through QA and a fix before the o
         store.events(0, epic.id).filter((e) => e.kind === "epic.handoff"),
       ).toHaveLength(4);
       expect(workerPrompts[2]).toContain("Fix the low-light flash QA found.");
+      // Each stage receives the previous stage's own report, not only the PM's summary.
+      expect(workerPrompts[1]).toContain("Previous stage (context only");
+      expect(workerPrompts[1]).toContain(shaderReport.slice(0, 40));
       expect(workerPrompts[2]).toContain("report the outcome");
       nextDecision(ready);
       expect(
@@ -309,6 +312,11 @@ it("returns specialist findings to the manager through QA and a fix before the o
         { timeout: 4000 },
       );
       expect(reviewInputs[5]).toContain("Confirm the low-light verification");
+      // Acted-on feedback moves to history so later reviews don't redo it.
+      expect(store.task(epic.id).epic?.feedback).toBeUndefined();
+      expect(store.task(epic.id).epic?.addressedFeedback).toEqual([
+        "Confirm the low-light verification in the summary.",
+      ]);
       expect((await owner({ action: "close" })).status).toBe(200);
       expect(store.task(epic.id)).toMatchObject({
         state: "completed",

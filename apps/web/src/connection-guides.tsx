@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Cable, Cloud, HardDrive, Terminal } from "lucide-react";
 import type {
   Health,
   StudioSettings,
 } from "../../../packages/shared/src/types.js";
-import { LocalModelSelect } from "./local-model-select.js";
+import { LocalContextNotice, LocalModelSelect } from "./local-model-select.js";
 import { CodexConnection } from "./codex-connection.js";
 import { OpenCodeConnection } from "./opencode-connection.js";
 import { studioRequest } from "./director.js";
@@ -17,6 +17,13 @@ const providers = [
 ] as const;
 type Provider = (typeof providers)[number]["name"];
 
+type ClaudeStatus = {
+  claudeConfigured: boolean;
+  claudeModel: string;
+  claudeAuth: "api_key" | "console" | "none";
+  login: { pending: boolean; url?: string };
+};
+
 function ClaudeConnection({
   settings,
   onDraft,
@@ -24,70 +31,161 @@ function ClaudeConnection({
   settings: StudioSettings;
   onDraft: (brief: string) => void;
 }) {
+  const [status, setStatus] = useState<ClaudeStatus>({
+    claudeConfigured: settings.claudeConfigured,
+    claudeModel: settings.claudeModel,
+    claudeAuth: settings.claudeAuth,
+    login: { pending: false },
+  });
   const [prompt, setPrompt] = useState(""),
     [brief, setBrief] = useState(""),
+    [code, setCode] = useState(""),
     [busy, setBusy] = useState(""),
     [notice, setNotice] = useState("");
-  async function call(generate: boolean) {
-    setBusy(generate ? "draft" : "check");
+  const refresh = async () =>
+    setStatus(await studioRequest<ClaudeStatus>("/claude/status"));
+  useEffect(() => {
+    void refresh().catch(() => undefined);
+  }, []);
+  async function run(label: string, action: () => Promise<void>) {
+    setBusy(label);
     setNotice("");
     try {
-      if (generate) {
-        const result = await studioRequest<{ brief: string }>("/claude/brief", {
-          prompt,
-        });
-        setBrief(result.brief);
-      } else {
-        const result = await studioRequest<{ model: string }>(
-          "/claude/check",
-          {},
-        );
-        setNotice("Model access verified for " + result.model + ".");
-      }
+      await action();
     } catch (e) {
       setNotice((e as Error).message);
     } finally {
       setBusy("");
     }
   }
+  const signedIn = status.claudeConfigured;
+  const via =
+    status.claudeAuth === "api_key"
+      ? "API key from .env"
+      : "Claude Console sign-in";
   return (
     <section className="codex-connection">
-      <h3>Claude API</h3>
-      <ol>
-        <li>
-          Choose a model ID available to your Anthropic API account.{" "}
-          <a
-            href="https://platform.claude.com/docs/en/about-claude/models/overview"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Model guide
-          </a>
-        </li>
-        <li>
-          Set <code>ANTHROPIC_API_KEY</code> and <code>ANTHROPIC_MODEL</code> in
-          the project's <code>.env</code>. For native development, export both
-          variables before starting Studio.
-        </li>
-        <li>
-          For Docker, run <code>docker compose up -d studio</code>, then check
-          model access here.
-        </li>
-      </ol>
+      <h3>Claude</h3>
       <p>
-        {settings.claudeConfigured
-          ? "Configured model · " + settings.claudeModel
-          : "Setup required"}
+        {signedIn
+          ? `Connected · ${via} · ${status.claudeModel}`
+          : "Not connected"}
       </p>
-      <button
-        className="button"
-        disabled={!settings.claudeConfigured || !!busy}
-        onClick={() => void call(false)}
-      >
-        {busy === "check" ? "Checking…" : "Check model access"}
-      </button>
-      {settings.claudeConfigured && (
+      {!signedIn && !status.login.pending && (
         <>
+          <ol>
+            <li>
+              Select <strong>Sign in with Claude</strong> and open the link in
+              your browser.
+            </li>
+            <li>
+              Sign in to your Claude Console account, approve access, then copy
+              the code the page shows and paste it here.
+            </li>
+          </ol>
+          <p className="subtle">
+            This uses Anthropic API billing on your Console account. Claude Pro
+            and Max subscriptions can't be used by other apps. From a terminal
+            you can also run <code>npm run claude:login</code>, or set{" "}
+            <code>ANTHROPIC_API_KEY</code> in <code>.env</code>.
+          </p>
+          <button
+            className="button primary"
+            disabled={!!busy}
+            onClick={() =>
+              void run("start", async () => {
+                const { url } = await studioRequest<{ url: string }>(
+                  "/claude/login/start",
+                  {},
+                );
+                setStatus((s) => ({ ...s, login: { pending: true, url } }));
+                window.open(url, "_blank", "noopener,noreferrer");
+              })
+            }
+          >
+            {busy === "start" ? "Starting…" : "Sign in with Claude"}
+          </button>
+        </>
+      )}
+      {status.login.pending && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run("code", async () => {
+              await studioRequest("/claude/login/code", { code });
+              setCode("");
+              await refresh();
+              setNotice("Signed in to Claude.");
+            });
+          }}
+        >
+          <p>
+            Finish signing in at{" "}
+            <a href={status.login.url} target="_blank" rel="noreferrer">
+              the Claude Console
+            </a>
+            , then paste the code it shows.
+          </p>
+          <label>
+            Code
+            <input
+              autoComplete="off"
+              spellCheck={false}
+              value={code}
+              disabled={!!busy}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </label>
+          <button className="button primary" disabled={!!busy || !code.trim()}>
+            {busy === "code" ? "Signing in…" : "Finish sign-in"}
+          </button>{" "}
+          <button
+            type="button"
+            className="button"
+            disabled={!!busy}
+            onClick={() =>
+              void run("cancel", async () => {
+                await studioRequest("/claude/login/cancel", {});
+                await refresh();
+              })
+            }
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+      {signedIn && (
+        <>
+          <button
+            className="button"
+            disabled={!!busy}
+            onClick={() =>
+              void run("check", async () => {
+                const result = await studioRequest<{ model: string }>(
+                  "/claude/check",
+                  {},
+                );
+                setNotice("Model access verified for " + result.model + ".");
+              })
+            }
+          >
+            {busy === "check" ? "Checking…" : "Check connection"}
+          </button>{" "}
+          {status.claudeAuth === "console" && (
+            <button
+              className="button"
+              disabled={!!busy}
+              onClick={() =>
+                void run("logout", async () => {
+                  await studioRequest("/claude/logout", {});
+                  await refresh();
+                  setNotice("Signed out of Claude.");
+                })
+              }
+            >
+              Sign out
+            </button>
+          )}
           <label>
             Task idea
             <textarea
@@ -102,13 +200,23 @@ function ClaudeConnection({
             />
           </label>
           <p className="subtle">
-            Generating a brief sends this text to Anthropic and uses your API
-            balance. You can edit the result before creating a task.
+            Generating a brief sends this text to Anthropic and is billed to
+            your Console account. You can edit the result before creating a
+            task. Set <code>ANTHROPIC_MODEL</code> to use a model other than{" "}
+            {status.claudeModel}.
           </p>
           <button
             className="button primary"
             disabled={!!busy || !prompt.trim()}
-            onClick={() => void call(true)}
+            onClick={() =>
+              void run("draft", async () => {
+                const result = await studioRequest<{ brief: string }>(
+                  "/claude/brief",
+                  { prompt },
+                );
+                setBrief(result.brief);
+              })
+            }
           >
             {busy === "draft" ? "Drafting…" : "Generate brief with Claude"}
           </button>
@@ -235,6 +343,7 @@ export function ConnectionGuides({
             onChanged={onChanged}
             onError={onError}
           />
+          <LocalContextNotice health={health} />
           <p role="status">
             {health?.ollama.error ||
               (health

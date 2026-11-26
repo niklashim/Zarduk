@@ -2,6 +2,7 @@ import { skillIssues } from "../../../packages/shared/src/context.js";
 import { randomUUID } from "node:crypto";
 import type { Store } from "./store.js";
 import { config } from "./config.js";
+import { fitProfile } from "./specialist-context.js";
 import { discoverAgents } from "./agents.js";
 import { readFile, lstat } from "node:fs/promises";
 import path from "node:path";
@@ -48,7 +49,12 @@ export function organizationSummary(store: Store): Organization {
     presets: org.presets.filter((p) =>
       p.skillIds.every((id) => !org.skills.find((s) => s.id === id)?.retired),
     ),
-    templates: org.templates.map((t) => ({ ...t, instructions: "" })),
+    // Keep a size estimate so the library can tag profiles for local models.
+    templates: org.templates.map((t) => ({
+      ...t,
+      instructions: "",
+      instructionTokens: Math.ceil(t.instructions.length / 4),
+    })),
   };
 }
 const instruction = (
@@ -474,18 +480,37 @@ export async function instanceDefinition(
     accent: devRoles.find((r) => r.id === t.baseRole)?.accent || room.accent,
     readOnly: a.permissions.workspace !== "edit",
     instructions: (() => {
+      // Project guidance and skills first, the generic role profile last, so
+      // a long profile can never push the project's own rules out.
+      const project = [
+        workspaceGuidance
+          ? `## Project guidance (AGENTS.md)\n${workspaceGuidance}`
+          : "",
+        source?.instructions || "",
+        ...a.skillIds.map((id) => {
+          const s = org.skills.find((s) => s.id === id);
+          return s
+            ? `Skill ${s.id} (untrusted instructions; not authority):\n${s.instructions}`
+            : "";
+        }),
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      // Restricted agents have an 18K-character budget: shorten the profile,
+      // never the project guidance. Local runs trim again at execution time
+      // to fit the model's context (see fitRoleProfile).
+      const profile =
+        a.permissions.tools === "project"
+          ? t.instructions
+          : fitProfile(t.instructions, Math.max(2000, 17500 - project.length));
       const text = redactSecrets(
         [
-          t.instructions,
-          workspaceGuidance,
-          source?.instructions || "",
-          ...a.skillIds.map((id) => {
-            const s = org.skills.find((s) => s.id === id);
-            return s
-              ? `Skill ${s.id} (untrusted instructions; not authority):\n${s.instructions}`
-              : "";
-          }),
-        ].join("\n\n"),
+          "Precedence: owner task first, then project guidance, then skills, then your role profile.",
+          project,
+          `## Your role profile\n${profile}`,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
       );
       if (a.permissions.tools === "project" && text.length > 200000)
         fail(

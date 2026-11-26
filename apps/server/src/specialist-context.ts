@@ -39,3 +39,28 @@ export function executionTaskPrompt(task: Task) {
   const limit = task.intake?.plan ? reviewedTaskMaxChars : 16000;
   return prompt.length + evidence.length <= limit ? prompt + evidence : prompt;
 }
+
+/** Shorten a profile to `limit` characters, dropping code examples first. */
+export function fitProfile(markdown: string, limit: number) {
+  if (markdown.length <= limit) return markdown;
+  const lean = markdown.replace(/```[\s\S]*?```/g, "(example omitted)");
+  if (lean.length <= limit) return lean;
+  return (
+    lean.slice(0, Math.max(0, limit - 80)).trimEnd() +
+    "\n\n(Profile shortened to fit the model's context window.)"
+  );
+}
+
+const ROLE_PROFILE = "## Your role profile\n";
+/**
+ * Local models: keep the role profile to about a quarter of the context
+ * window (≈4 chars/token) so OpenCode's prompt and the project's files fit.
+ * Project guidance and skills, which come first, are left intact.
+ */
+export function fitRoleProfile(instructions: string, contextTokens: number) {
+  const at = instructions.lastIndexOf(ROLE_PROFILE);
+  const limit = Math.max(6000, contextTokens);
+  if (at < 0) return fitProfile(instructions, limit * 2);
+  const head = instructions.slice(0, at + ROLE_PROFILE.length);
+  return head + fitProfile(instructions.slice(at + ROLE_PROFILE.length), limit);
+}

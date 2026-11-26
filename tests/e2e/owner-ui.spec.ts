@@ -12,7 +12,7 @@ test("Zarduk branding removes OS decorations and Codex shows real connection met
   await expect(page.locator(".traffic")).toHaveCount(0);
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: "Connectors", exact: true })
+    .getByRole("button", { name: "Settings & Connectors", exact: true })
     .click();
   const status = await (await request.get("/api/codex")).json();
   const regionName =

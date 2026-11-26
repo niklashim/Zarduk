@@ -140,14 +140,25 @@ export class Store {
       .all(...states);
     return rows.map((row) => JSON.parse(row.data as string));
   }
-  nextIntake(): Task | undefined {
+  nextIntake(
+    exclude: string[] = [],
+    { routedOnly = false } = {},
+  ): Task | undefined {
     const row = this.db
       .prepare(
         `SELECT data FROM tasks WHERE json_extract(data, '$.state') = 'draft'
        AND json_extract(data, '$.intake.phase') IN ('queued','queued_preparation')
+       ${
+         routedOnly
+           ? `AND json_extract(data, '$.intake.phase') = 'queued'
+       AND (json_extract(data, '$.routing') IS NOT NULL
+         OR json_extract(data, '$.intake.recoveredProposalId') IS NOT NULL)`
+           : ""
+       }
+       ${exclude.length ? `AND id NOT IN (${exclude.map(() => "?").join(",")})` : ""}
        ORDER BY rowid LIMIT 1`,
       )
-      .get();
+      .get(...exclude);
     return row && JSON.parse(row.data as string);
   }
   pendingEpics(): Task[] {

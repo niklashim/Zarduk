@@ -11,7 +11,18 @@ test("provider guides share a gateway check and hand a Claude brief to the task 
         executionBackend: "opencode-v2",
         claudeConfigured: true,
         claudeModel: "claude-fixture",
+        claudeAuth: "console",
         ollamaModel: "local-fixture",
+      },
+    }),
+  );
+  await page.route("**/api/claude/status", (route) =>
+    route.fulfill({
+      json: {
+        claudeConfigured: true,
+        claudeModel: "claude-fixture",
+        claudeAuth: "console",
+        login: { pending: false },
       },
     }),
   );
@@ -43,7 +54,7 @@ test("provider guides share a gateway check and hand a Claude brief to the task 
   await page.goto("/");
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: "Connectors", exact: true })
+    .getByRole("button", { name: "Settings & Connectors", exact: true })
     .click();
   const group = page.getByRole("group", { name: "Select a connection" });
   await expect(
@@ -60,7 +71,10 @@ test("provider guides share a gateway check and hand a Claude brief to the task 
   await group.getByRole("button", { name: /Claude/ }).click();
   expect(accountChecks).toBe(0);
   expect(draftRequests).toBe(0);
-  await page.getByRole("button", { name: "Check model access" }).click();
+  await expect(
+    page.getByText("Connected · Claude Console sign-in · claude-fixture"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Check connection" }).click();
   await expect(
     page.getByText("Model access verified for claude-fixture."),
   ).toBeVisible();

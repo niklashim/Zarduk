@@ -1,4 +1,5 @@
 import { managerSelection } from "./manager-policy.js";
+import { runtimeModel } from "./context-models.js";
 
 export async function generateManager(input: {
   models: any[];
@@ -107,6 +108,8 @@ export async function ollamaManager(
   fetcher: typeof fetch = fetch,
 ) {
   const output = input.maxOutputTokens ?? (input.longResponse ? 2048 : 512);
+  // Share the pinned variant OpenCode uses, so one loaded runner serves both.
+  const model = runtimeModel(input.model);
   const fullPrompt = input.messages?.length
     ? JSON.stringify(input.messages)
     : input.prompt;
@@ -123,7 +126,7 @@ export async function ollamaManager(
   const info = await fetcher(input.url + "/api/show", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model: input.model }),
+    body: JSON.stringify({ model }),
     signal: AbortSignal.any([input.signal, AbortSignal.timeout(5000)]),
   });
   if (!info.ok) throw Error(`Ollama model unavailable (HTTP ${info.status})`);
@@ -150,7 +153,7 @@ export async function ollamaManager(
       AbortSignal.timeout(input.generationTimeoutMs ?? 180000),
     ]),
     body: JSON.stringify({
-      model: input.model,
+      model,
       stream: false,
       think: false,
       keep_alive: "10m",

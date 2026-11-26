@@ -72,7 +72,7 @@ test("the selected 16K shared default is exposed consistently by API and Connect
   await page.goto("/");
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: "Connectors", exact: true })
+    .getByRole("button", { name: "Settings & Connectors", exact: true })
     .click();
   await page.getByRole("button", { name: /Local LLM/ }).click();
   await expect(

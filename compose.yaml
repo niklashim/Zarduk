@@ -11,6 +11,8 @@ services:
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      # `npm run claude:login` / Connectors → Claude store the sign-in here.
+      ANTHROPIC_CONFIG_DIR: /home/node/.config/anthropic
       PROJECTS_ROOT: /projects-root
       PROJECTS_SOURCE: ${PROJECTS_ROOT:-..}
       EXECUTION_BACKEND: opencode-v2
@@ -24,6 +26,8 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
       OPENCODE_MODEL: ${OPENCODE_MODEL:-qwen3.5:4b}
       TASK_TIMEOUT_MS: ${TASK_TIMEOUT_MS:-600000}
+      MANAGER_TIMEOUT_MS: ${MANAGER_TIMEOUT_MS:-240000}
+      OLLAMA_PIN_CONTEXT: ${OLLAMA_PIN_CONTEXT:-true}
       ROUTER_CONTEXT: ${ROUTER_CONTEXT:-4096}
       CODING_CONTEXT: ${CODING_CONTEXT:-16384}
       CODING_OUTPUT: ${CODING_OUTPUT:-2048}
@@ -31,6 +35,7 @@ services:
       PROJECTS_JSON: '[{"id":"workspace","name":"Workspace","path":"/workspaces/main"}]'
     volumes:
       - studio-data:/data
+      - claude-auth:/home/node/.config/anthropic
       - worker-auth:/worker-auth:ro
       - ${WORKSPACE_PATH:-./workspace}:/workspaces/main:ro
       - ${PROJECTS_ROOT:-..}:/projects-root:ro
@@ -64,6 +69,8 @@ services:
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       OPENCODE_MODEL: ${OPENCODE_MODEL:-qwen3.5:4b}
       TASK_TIMEOUT_MS: ${TASK_TIMEOUT_MS:-600000}
+      MANAGER_TIMEOUT_MS: ${MANAGER_TIMEOUT_MS:-240000}
+      OLLAMA_PIN_CONTEXT: ${OLLAMA_PIN_CONTEXT:-true}
       CODING_CONTEXT: ${CODING_CONTEXT:-16384}
       CODING_OUTPUT: ${CODING_OUTPUT:-2048}
       PROJECTS_JSON: '[{"id":"workspace","name":"Workspace","path":"/workspaces/main"}]'
@@ -107,6 +114,7 @@ services:
       studio:
         condition: service_healthy
 volumes:
+  claude-auth:
   worker-auth:
   studio-data:
   opencode-data:

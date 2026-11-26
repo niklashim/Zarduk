@@ -16,7 +16,8 @@ test("header creates and selects an empty studio without disturbing existing tea
     });
     await expect(dialog.getByLabel("Studio name")).toBeFocused();
     await dialog.getByLabel("Studio name").fill(name);
-    await expect(dialog.getByLabel("Starting team")).toHaveValue("empty");
+    await expect(dialog.getByLabel("Starting team")).toHaveValue("general");
+    await dialog.getByLabel("Starting team").selectOption("empty");
     await expect(dialog.getByRole("checkbox")).not.toBeChecked();
     await dialog
       .getByRole("button", { name: "Create studio", exact: true })

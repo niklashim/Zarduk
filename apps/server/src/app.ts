@@ -1,5 +1,12 @@
 import { claudeSettings, requestClaudeBrief } from "./claude.js";
 import {
+  cancelClaudeLogin,
+  claudeLoginState,
+  claudeLogout,
+  startClaudeLogin,
+  submitClaudeLoginCode,
+} from "./claude-login.js";
+import {
   selectSubscriptionModel,
   subscriptionModels,
 } from "./opencode-session.js";
@@ -34,7 +41,12 @@ import {
   devIds,
   legacyDevMap,
 } from "../../../packages/shared/src/devs.js";
-import { devModel, requireModel } from "./models.js";
+import { contextCheck, devModel, requireModel } from "./models.js";
+import {
+  contextVariantName,
+  managedVariants,
+  runtimeModel,
+} from "./context-models.js";
 import { decompose, activatePlan, sanitizeItems } from "./plans.js";
 import { organizationApi } from "./organization-api.js";
 import { conversationApi } from "./conversations.js";
@@ -171,10 +183,36 @@ export function createApp(store: Store, manager: TaskManager) {
         return data;
       }),
     ]);
-    const models: string[] =
+    const installed: string[] =
       ollama.status === "fulfilled"
         ? (ollama.value.models || []).map((m: { name: string }) => m.name)
         : [];
+    // Pickers show base models; Zarduk runs their context-pinned variants.
+    const hidden = managedVariants(installed);
+    hidden.delete(config.ollamaModel);
+    hidden.delete(config.opencodeModel);
+    const models = installed.filter((m) => !hidden.has(m));
+    const variant = contextVariantName(
+      config.opencodeModel.replace(/:latest$/, ""),
+      config.codingContext,
+    );
+    const runtime =
+      runtimeModel(config.opencodeModel) !== config.opencodeModel
+        ? runtimeModel(config.opencodeModel)
+        : installed.includes(variant)
+          ? variant
+          : config.opencodeModel;
+    const shown =
+      ollama.status === "fulfilled"
+        ? await fetch(`${config.ollamaUrl}/api/show`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model: runtime }),
+            signal: AbortSignal.timeout(5000),
+          })
+            .then(async (r) => (r.ok ? r.json() : undefined))
+            .catch(() => undefined)
+        : undefined;
     const current = os.cpus();
     let idle = 0;
     let total = 0;
@@ -192,8 +230,8 @@ export function createApp(store: Store, manager: TaskManager) {
         status:
           ollama.status === "rejected"
             ? "offline"
-            : models.includes(config.ollamaModel) ||
-                models.includes(`${config.ollamaModel}:latest`)
+            : installed.includes(config.ollamaModel) ||
+                installed.includes(`${config.ollamaModel}:latest`)
               ? "online"
               : "missing_model",
         model: config.ollamaModel,
@@ -214,6 +252,17 @@ export function createApp(store: Store, manager: TaskManager) {
                 }),
               )
             : [],
+        // Only judge context when Ollama described the model; unknown ≠ unpinned.
+        ...(shown
+          ? {
+              context: contextCheck(
+                runtime,
+                config.codingContext,
+                shown,
+                loaded.status === "fulfilled" ? loaded.value.models || [] : [],
+              ),
+            }
+          : {}),
         ...(ollama.status === "rejected"
           ? { error: ollama.reason.message }
           : {}),
@@ -269,6 +318,28 @@ export function createApp(store: Store, manager: TaskManager) {
   });
   app.post("/api/claude/check", async (_req, res) =>
     res.json(await requestClaudeBrief()),
+  );
+  // Claude Console sign-in (like the Codex connector): Studio relays the
+  // official CLI's authorize link and the code the Console page shows.
+  app.get("/api/claude/status", (_req, res) =>
+    res.json({ ...claudeSettings(), login: claudeLoginState() }),
+  );
+  app.post("/api/claude/login/start", async (_req, res) =>
+    res.json(await startClaudeLogin()),
+  );
+  app.post("/api/claude/login/code", async (req, res) => {
+    const { code } = z
+      .object({ code: z.string().trim().min(4).max(4096) })
+      .strict()
+      .parse(req.body);
+    res.json(await submitClaudeLoginCode(code));
+  });
+  app.post("/api/claude/login/cancel", (_req, res) => {
+    cancelClaudeLogin();
+    res.json({ cancelled: true });
+  });
+  app.post("/api/claude/logout", async (_req, res) =>
+    res.json(await claudeLogout()),
   );
   app.post("/api/claude/brief", async (req, res) => {
     const { prompt } = z
@@ -413,7 +484,9 @@ export function createApp(store: Store, manager: TaskManager) {
       .object({
         approveLocalEdits: z.literal(true),
         approveRiskyEdits: z.boolean().default(false),
-        validateAfter: z.boolean().default(true),
+        // Post-run validation needs the archived Godot bridge; default it off
+        // otherwise so a plain activation request doesn't always 409.
+        validateAfter: z.boolean().default(config.legacyGodot),
       })
       .strict()
       .parse(req.body);
@@ -644,22 +717,24 @@ export function createApp(store: Store, manager: TaskManager) {
     if (store.task(task.id).state !== task.state)
       fail("Approval is no longer pending", 409);
     checkAutoApproval?.();
-    store.patch(task.id, {
-      approvedAt: new Date().toISOString(),
-      approvalDecision: "approved_execution",
-      model,
-      ...(v2
-        ? {
-            executionTool: "opencode" as const,
-            checkpoint: input.checkpoint ?? task.checkpoint,
-          }
-        : {}),
+    store.transaction(() => {
+      store.patch(task.id, {
+        approvedAt: new Date().toISOString(),
+        approvalDecision: "approved_execution",
+        model,
+        ...(v2
+          ? {
+              executionTool: "opencode" as const,
+              checkpoint: input.checkpoint ?? task.checkpoint,
+            }
+          : {}),
+      });
+      store.transition(
+        task.id,
+        task.dependencies.length ? "waiting_dependency" : "queued",
+        `${checkAutoApproval ? "Room auto-approval authorized" : "Owner approved"} hosted inference${v2 ? ` through OpenCode with ${model}` : " in read-only mode"}.`,
+      );
     });
-    store.transition(
-      task.id,
-      task.dependencies.length ? "waiting_dependency" : "queued",
-      `${checkAutoApproval ? "Room auto-approval authorized" : "Owner approved"} hosted inference${v2 ? ` through OpenCode with ${model}` : " in read-only mode"}.`,
-    );
     manager.pump();
     return store.task(task.id);
   }
@@ -941,6 +1016,9 @@ export function createApp(store: Store, manager: TaskManager) {
         "Epic subtasks use tracked Studio execution for their handoffs",
         409,
       );
+    // Check before writing anything so a refused approval leaves no partial state.
+    if (task.state !== "awaiting_approval" || task.provider !== "cloud")
+      fail("No cloud handoff approval is pending", 409);
     const project =
       config.projects.find((p) => p.id === task.projectId) ||
       fail(
@@ -952,16 +1030,18 @@ export function createApp(store: Store, manager: TaskManager) {
       true,
       await handoffPath(project.id, project.path),
     );
-    store.patch(task.id, {
-      approvedAt: new Date().toISOString(),
-      handoff,
-      approvalDecision: "approved_handoff",
+    store.transaction(() => {
+      store.patch(task.id, {
+        approvedAt: new Date().toISOString(),
+        handoff,
+        approvalDecision: "approved_handoff",
+      });
+      store.transition(
+        task.id,
+        "blocked",
+        "Codex handoff approved and prepared. Execution is not configured or verified; no cloud request was sent.",
+      );
     });
-    store.transition(
-      task.id,
-      "blocked",
-      "Codex handoff approved and prepared. Execution is not configured or verified; no cloud request was sent.",
-    );
     res.json(store.task(task.id));
   });
   app.post("/api/tasks/:id/escalate", (req, res) => {
@@ -1072,7 +1152,6 @@ export function createApp(store: Store, manager: TaskManager) {
       retryCount: (task.retryCount || 0) + 1,
       parentTaskId: task.id,
       assignment: task.assignment,
-      approvalType: "cloud",
     });
     if (task.provider === "cloud") {
       store.patch(next.id, { approvalType: "cloud" });
@@ -1174,12 +1253,15 @@ export function createApp(store: Store, manager: TaskManager) {
     broadcast("chat", user);
     broadcast("chat", assistant);
     res.status(202).json({ id: assistant.id });
+    const chatTimeout = Math.max(300000, config.managerTimeout);
     const timeout = setTimeout(
       () =>
         controller.abort(
-          new Error("Manager request timed out after 5 minutes"),
+          new Error(
+            `Manager request timed out after ${Math.round(chatTimeout / 60000)} minutes. On slower hardware, raise MANAGER_TIMEOUT_MS (npm run doctor -- --probe suggests a value).`,
+          ),
         ),
-      300000,
+      chatTimeout,
     );
     void (async () => {
       let lastSave = 0;
@@ -1200,7 +1282,7 @@ export function createApp(store: Store, manager: TaskManager) {
                   role: "system",
                   content: redactSecrets(
                     SYSTEM_PROMPT +
-                      "\nRoom agent Markdown profiles: " +
+                      "\nRoom agent profile summaries: " +
                       managerProfiles(
                         await registryDefinitions(
                           store,

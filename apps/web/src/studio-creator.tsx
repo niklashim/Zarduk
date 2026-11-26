@@ -19,7 +19,7 @@ export function StudioCreator({
 }) {
   const [name, setName] = useState("");
   const [workspace, setWorkspace] = useState(projectId);
-  const [team, setTeam] = useState("empty");
+  const [team, setTeam] = useState("general");
   const [projectTools, setProjectTools] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -132,21 +132,17 @@ export function StudioCreator({
             <select
               value={team}
               disabled={busy}
-              onChange={(e) => {
-                setTeam(e.target.value);
-                if (!name && e.target.value === "godot")
-                  setName("Godot Game Studio");
-              }}
+              onChange={(e) => setTeam(e.target.value)}
             >
+              <option value="general">General · 3 agents</option>
               <option value="empty">Empty · add agents yourself</option>
-              <option value="godot">Godot game development · 9 agents</option>
             </select>
           </label>
-          {team === "godot" && (
+          {team === "general" && (
             <p className="studio-create-note">
-              Project manager, game and level designers, Godot developer,
-              technical artist, UI designer, shader developer, audio engineer
-              and QA.
+              Project Manager, Developer and QA Tester, using compact profiles
+              that suit local models. Add specialists from the agent library any
+              time.
             </p>
           )}
           <label className="studio-create-access">

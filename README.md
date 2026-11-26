@@ -47,6 +47,47 @@ Git repository to checkpoint changes within the selected folder. For folders
 outside a Git repository, the first approved writable run initializes Git in
 the selected folder.
 
+## Size the local model to your computer
+
+Local tasks that stall, loop or hit **Task timeout exceeded** are usually caused
+by the model’s context window, not its speed. OpenCode sends 10K+ tokens of
+instructions and tool definitions through Ollama’s OpenAI-compatible API, and
+that API ignores per-request context sizes. Unless the model pins `num_ctx` in
+its Modelfile, Ollama loads it with the server default (often 4,096 tokens) and
+silently drops the start of the prompt, including the instructions.
+
+Zarduk handles this automatically. When Studio and the OpenCode worker start,
+and whenever you choose a model, Zarduk creates a variant of each tool-capable
+model with the `CODING_CONTEXT` window pinned, for example
+`qwen3.5:4b` → `qwen3.5:4b-16k`. It then runs every local request through that
+variant. Variants share the original weights, so they use no extra disk, and
+the model pickers keep showing the original names. A model pulled after the
+worker started is prepared when you first use it, and the worker restarts
+itself once idle to register it. Set `OLLAMA_PIN_CONTEXT=false` to turn this
+off.
+
+To size the model, context and timeouts to your computer, run the doctor from
+this folder. It needs only Node.js and doesn’t depend on Docker:
+
+```sh
+npm run doctor                 # scan hardware and Ollama, recommend a setup
+npm run doctor -- --probe      # also measure speed and size the timeouts
+npm run doctor -- --apply      # write the recommendation to .env
+npm run docker:up              # recreate the containers with the new settings
+```
+
+The doctor reads your RAM, GPU or Apple unified memory, and installed models. It
+then picks a tool-capable model and the largest context window that fits
+comfortably (16K minimum, 32K on GPUs). With `--apply` it writes `OLLAMA_MODEL`,
+`OPENCODE_MODEL`, `CODING_CONTEXT`, `CODING_OUTPUT`, `TASK_TIMEOUT_MS` and
+`MANAGER_TIMEOUT_MS` to `.env`. With `--probe`, the timeouts come from the
+measured prompt and generation speed. It also prints the Ollama server
+variables for your platform, such as `OLLAMA_NUM_PARALLEL=1`,
+`OLLAMA_KEEP_ALIVE=30m` and `OLLAMA_FLASH_ATTENTION=1`.
+
+**Connectors → Local LLM** shows the context window each task really gets, and
+flags a model that only partly fits on the GPU.
+
 ## Tour the app
 
 These screenshots use a demo workspace. The tasks, chat, and connection
@@ -135,9 +176,9 @@ Select **Review a plan first** to review proposed steps and validation before ex
 
 1. Choose **Local** for Ollama or **Cloud** for the connected Codex subscription in the header. A fresh workspace starts with a Project Manager. Follow the quick guide to add a DevOps specialist from the bundled agent library.
 2. In Studio’s **Epic** panel, enter the goal and click **Start epic**. The Project Manager
-   outlines the stages and assigns the first specialist. The specialist
-   prepares a plan locally.
-3. Open the subtask in **Tasks** and review its plan and scope. Approve the
+   outlines the stages and assigns the first specialist with a concrete brief.
+   Each stage also receives the previous stage’s report and changed files.
+3. Open the subtask in **Tasks** and review its brief and scope. Approve the
    run when ready. Tasks with edit access require checkpoint consent.
 4. Read the specialist’s report, changed files, and logs. The manager can
    assign verification or fixes based on each handoff. In the epic’s
@@ -168,11 +209,30 @@ before retrying.
 
 ## Build a team and set workspace access
 
-Use **+ New studio** to create an empty room or choose the **Godot game
-development** preset after importing its required Agency Agents profiles.
-Use **Agents → Available agents** to add team members. The library supports
-profile previews, individual imports, and full-library updates.
+Use **+ New studio** to create a room for a project folder. The **General**
+starting team adds a Project Manager, a Developer and a QA Tester. Choose
+**Empty** to pick every agent yourself. Use **Agents → Available agents** to
+add more team members. The library supports profile previews, individual
+imports, and full-library updates.
 [Agency Agents library guide](docs/AGENT_LIBRARY.md).
+
+Every profile in the library carries a size tag, because a profile is added to
+each task the agent runs:
+
+| Tag                       | Profile size       | Use it with                                     |
+| ------------------------- | ------------------ | ----------------------------------------------- |
+| **Local · compact**       | up to ~1.5K tokens | Any local model, leaves the most room for files |
+| **Local · 16K**           | ~1.5K–4K tokens    | 16K local models                                |
+| **Large · 32K+ or Cloud** | over 4K tokens     | Larger local contexts or Cloud                  |
+
+**Local (compact)** holds short profiles written for local models: Project
+Manager, Developer, QA Tester, Code Reviewer, Frontend and Backend Developer,
+DevOps Engineer, Technical Writer, UI Designer and Security Reviewer. Select
+**Fits local models** to hide the large profiles. On local runs, Zarduk trims a
+long profile to about a quarter of the context window (code examples go first).
+It never trims your project’s `AGENTS.md` or attached skills, which take
+precedence over the profile. The Project Manager sees a short summary of each
+agent, not the full profile, so routing stays fast on small models.
 
 An agent instance belongs to one room and has its own model, permissions, skills,
 and instruction revisions. Open **Instructions & configuration** to edit
@@ -198,7 +258,19 @@ through OpenCode, and select **Enable approved Codex tasks**. OpenCode keeps
 its connection credentials in the private `opencode-data` Docker volume and
 uses its own sign-in.
 
-For an optional Claude task brief, set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` in `.env` and run `docker compose up -d studio`. Open **Connectors → Claude** to check model access. Generating a brief sends the text you enter to Anthropic. Open the result in the task editor to choose a specialist and review it before submission.
+To connect Claude, open **Connectors → Claude** and select **Sign in with
+Claude**. Sign in to your Claude Console account in the browser tab that opens,
+approve access, and paste the code shown back into Studio. From a terminal,
+`npm run claude:login` does the same (`claude:status` and `claude:logout` check
+or remove it). Anthropic’s own CLI performs the sign-in and keeps the
+credentials in the private `claude-auth` Docker volume. Usage is billed to your
+Console account at API rates. Claude Pro and Max subscriptions can’t be used by
+third-party apps. Instead of signing in, you can set `ANTHROPIC_API_KEY` in
+`.env`, which takes precedence. Claude drafts task briefs: generating one sends
+the text you enter to Anthropic, and you can open the result in the task editor
+to choose a specialist and review it before submission. `ANTHROPIC_MODEL`
+overrides the default model, `claude-opus-5-5`. For native development, install
+the CLI (`brew install anthropics/tap/ant`) and run `ant auth login`.
 
 In **Studio World**, inspect an agent and choose its **Local model** to override the studio’s Ollama model. Specialist plan preparation uses Ollama. The header controls routing, manager chat and specialist execution. Cloud manager routing and specialist execution have separate approvals.
 
@@ -215,8 +287,10 @@ Copy [`.env.example`](.env.example) to `.env` to customize the Compose setup.
 | `OLLAMA_MODEL` / `OPENCODE_MODEL`       | `qwen3.5:4b`                        | Default local models                           |
 | `ROUTER_CONTEXT` / `CODING_CONTEXT`     | `4096` / `16384`                    | Requested context budgets                      |
 | `CODING_OUTPUT`                         | `2048`                              | Coding output budget                           |
-| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | Unset                               | Optional Claude task briefs                    |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | Unset / `claude-opus-5-5`           | Claude without signing in / model override     |
 | `TASK_TIMEOUT_MS`                       | `600000`                            | Whole-task timeout                             |
+| `MANAGER_TIMEOUT_MS`                    | `240000`                            | One Project Manager or routing generation      |
+| `OLLAMA_PIN_CONTEXT`                    | `true`                              | Run context-pinned variants of local models    |
 
 Tasks, conversations, plans, agents, and instruction revisions persist in the
 `studio-data` volume. `npm run docker:down` stops the stack and preserves those

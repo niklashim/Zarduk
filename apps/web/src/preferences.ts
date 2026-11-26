@@ -1,0 +1,90 @@
+import { useEffect, useState } from "react";
+
+// Per-browser display preferences. They change how the dashboard looks and
+// what it lists, never what agents may do, so localStorage is the right home.
+
+export const themes = [
+  {
+    id: "original",
+    name: "Original",
+    description: "Deep purple with lavender accents",
+    swatch: ["#0c0c14", "#14141f", "#ae8af9"],
+  },
+  {
+    id: "graphite",
+    name: "Graphite",
+    description: "Neutral greys with a calm teal accent",
+    swatch: ["#101011", "#191a1a", "#9ae9dc"],
+  },
+  {
+    id: "slate",
+    name: "Slate",
+    description: "Cool blue-grey with a clear blue accent",
+    swatch: ["#0c0f14", "#131820", "#8abef9"],
+  },
+  {
+    id: "charcoal",
+    name: "Charcoal",
+    description: "Warm charcoal with an amber accent",
+    swatch: ["#12100e", "#1c1a17", "#f6c58d"],
+  },
+  {
+    id: "forest",
+    name: "Forest",
+    description: "Dark green-grey with a fresh green accent",
+    swatch: ["#0e1211", "#161d1b", "#9be8bf"],
+  },
+] as const;
+export type ThemeId = (typeof themes)[number]["id"];
+
+/** Which library profiles to show by default: local-sized, cloud-sized or all. */
+export type AgentScope = "all" | "local" | "cloud";
+
+type Preferences = { theme: ThemeId; agentScope: AgentScope };
+const defaults: Preferences = { theme: "original", agentScope: "all" };
+const keys: Record<keyof Preferences, string> = {
+  theme: "zarduk.theme",
+  agentScope: "zarduk.agentScope",
+};
+const changed = "zarduk-preferences";
+
+function read<K extends keyof Preferences>(key: K): Preferences[K] {
+  try {
+    return (localStorage.getItem(keys[key]) as Preferences[K]) || defaults[key];
+  } catch {
+    return defaults[key];
+  }
+}
+
+export function applyTheme(theme: ThemeId = read("theme")) {
+  if (theme === "original") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+}
+
+export function savePreference<K extends keyof Preferences>(
+  key: K,
+  value: Preferences[K],
+) {
+  try {
+    localStorage.setItem(keys[key], value);
+  } catch {
+    /* Private mode: the choice applies to this tab only. */
+  }
+  if (key === "theme") applyTheme(value as ThemeId);
+  window.dispatchEvent(new CustomEvent(changed, { detail: { key, value } }));
+}
+
+/** Read a preference and re-render when it changes anywhere in the app. */
+export function usePreference<K extends keyof Preferences>(key: K) {
+  const [value, setValue] = useState(() => read(key));
+  useEffect(() => {
+    const sync = () => setValue(read(key));
+    window.addEventListener(changed, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(changed, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [key]);
+  return [value, (next: Preferences[K]) => savePreference(key, next)] as const;
+}

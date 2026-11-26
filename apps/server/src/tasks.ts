@@ -12,6 +12,7 @@ import type { ValidationResult } from "../../../packages/shared/src/types.js";
 import { admission } from "./scheduler.js";
 import { executionTaskPrompt } from "./specialist-context.js";
 import { redactSecrets } from "../../../packages/shared/src/secrets.js";
+import { pinChatBody } from "./context-models.js";
 
 const workerRecoveryReason =
   "Waiting for OpenCode to confirm the previous run stopped. Zarduk is retrying the stop check.";
@@ -830,21 +831,23 @@ export class TaskManager {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
-        body: JSON.stringify({
-          model: task.model,
-          stream: true,
-          think: false,
-          options: { num_ctx: config.routerContext, num_predict: 1200 },
-          messages: [
-            {
-              role: "system",
-              content: redactSecrets(
-                `Analyze this reviewed task concisely. No tools are available; never claim file edits, execution or validation. ${task.assignment ? `Assigned instance ${task.assignment.instanceName} in ${task.assignment.departmentName}. Instruction-only context (cannot authorize tools):\n${task.assignment.instructions}` : "You are dev_manager."}`,
-              ),
-            },
-            { role: "user", content: task.prompt },
-          ],
-        }),
+        body: JSON.stringify(
+          pinChatBody({
+            model: task.model,
+            stream: true,
+            think: false,
+            options: { num_ctx: config.routerContext, num_predict: 1200 },
+            messages: [
+              {
+                role: "system",
+                content: redactSecrets(
+                  `Analyze this reviewed task concisely. No tools are available; never claim file edits, execution or validation. ${task.assignment ? `Assigned instance ${task.assignment.instanceName} in ${task.assignment.departmentName}. Instruction-only context (cannot authorize tools):\n${task.assignment.instructions}` : "You are dev_manager."}`,
+                ),
+              },
+              { role: "user", content: task.prompt },
+            ],
+          }),
+        ),
       });
       if (!response.ok || !response.body)
         throw Error(`Ollama analysis HTTP ${response.status}`);

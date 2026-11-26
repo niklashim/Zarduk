@@ -13,6 +13,8 @@ import { checkpoint } from "./checkpoints.js";
 import { discoverAgents } from "./agents.js";
 import { canonicalDev, devRoles } from "../../../packages/shared/src/devs.js";
 import { installedModels } from "./models.js";
+import { pinContext } from "./context-models.js";
+import { fitRoleProfile } from "./specialist-context.js";
 
 const agentLists = await Promise.all(config.projects.map(discoverAgents));
 const discovered = new Map(agentLists.flat().map((a) => [a.id, a]));
@@ -30,7 +32,10 @@ const policy = {
     ollama: {
       npm: "@ai-sdk/openai-compatible",
       name: "Ollama (local)",
-      options: { baseURL: `${config.ollamaUrl}/v1`, timeout: 300000 },
+      options: {
+        baseURL: `${config.ollamaUrl}/v1`,
+        timeout: config.taskTimeout,
+      },
       models: {
         [config.opencodeModel]: {
           name: config.opencodeModel,
@@ -225,7 +230,7 @@ app.post("/runs", async (req, res) => {
       .json({ error: "Project-specific agent is not authorized for this Dev" });
     return;
   }
-  const model = input.model || config.opencodeModel;
+  const requested = input.model || config.opencodeModel;
   if (input.assignment) {
     if (
       !input.assignment.permissions.projectIds.includes(input.projectId) ||
@@ -240,14 +245,21 @@ app.post("/runs", async (req, res) => {
       input.assignment.readOnly ||
       input.assignment.permissions.workspace !== "edit" ||
       agent.readOnly;
-    agent.instructions = input.assignment.instructions;
+    // Native runs are always local: keep the role profile inside the context.
+    agent.instructions = fitRoleProfile(
+      input.assignment.instructions,
+      config.codingContext,
+    );
   }
-  if (!(await installedModels()).includes(model)) {
+  if (!(await installedModels()).includes(requested)) {
     res.status(409).json({
-      error: `Local model '${model}' is unavailable; no fallback attempted.`,
+      error: `Local model '${requested}' is unavailable; no fallback attempted.`,
     });
     return;
   }
+  // OpenCode's /v1 calls ignore num_ctx, so run the context-pinned variant.
+  const pin = await pinContext(requested);
+  const model = pin.name;
   if (runs.size) {
     res
       .status(409)
@@ -309,7 +321,7 @@ app.post("/runs", async (req, res) => {
             name: model,
             tool_call: true,
             limit: {
-              context: config.codingContext,
+              context: pin.context || config.codingContext,
               output: config.codingOutput,
             },
           },

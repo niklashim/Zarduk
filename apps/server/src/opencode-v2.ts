@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { config } from "./config.js";
+import { pinChatBody } from "./context-models.js";
 
 export async function gateway<T = any>(
   path: string,
@@ -14,7 +15,12 @@ export async function gateway<T = any>(
       "Content-Type": "application/json",
     },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: signal || AbortSignal.timeout(path === "/manager" ? 240000 : 15000),
+    signal:
+      signal ||
+      AbortSignal.timeout(
+        // The gateway enforces managerTimeout itself; allow it to answer first.
+        path === "/manager" ? config.managerTimeout + 10000 : 15000,
+      ),
   });
   const value = await response.json();
   if (!response.ok)
@@ -92,7 +98,11 @@ export function managerFetch(
   approvedManagerModel?: string,
   local = false,
 ) {
-  if (config.executionBackend !== "opencode-v2") return fetch(url, options);
+  if (config.executionBackend !== "opencode-v2")
+    return fetch(url, {
+      ...options,
+      body: JSON.stringify(pinChatBody(JSON.parse(String(options.body)))),
+    });
   return managerResponse(
     JSON.parse(String(options.body)),
     options.signal || undefined,

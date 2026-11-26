@@ -86,7 +86,7 @@ test("manager inspector explains its local fallback preference and Connectors sh
   ).toBeVisible();
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: "Connectors", exact: true })
+    .getByRole("button", { name: "Settings & Connectors", exact: true })
     .click();
   await page.getByText("Legacy routing settings", { exact: true }).click();
   const toggle = page.getByRole("checkbox", {

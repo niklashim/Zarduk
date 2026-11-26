@@ -21,12 +21,17 @@
     "format:check": "prettier --check apps packages tests docs README.md package.json tsconfig.json compose.yaml *.config.ts",
     "host:bridge": "node scripts/host-bridge.mjs",
     "benchmark": "node scripts/benchmark-ollama.mjs",
+    "doctor": "node --env-file-if-exists=.env scripts/ollama-doctor.mjs",
     "prepare:workspace": "node --env-file-if-exists=.env scripts/prepare-workspace.mjs",
+    "claude:login": "docker compose exec studio ant auth login --no-browser",
+    "claude:status": "docker compose exec studio ant auth status",
+    "claude:logout": "docker compose exec studio ant auth logout",
     "codex:login": "docker compose -f compose.yaml -f docker/compose.codex.yaml exec codex codex -c 'cli_auth_credentials_store=\"file\"' login --device-auth",
     "codex:status": "docker compose -f compose.yaml -f docker/compose.codex.yaml exec codex codex login status",
     "docker:codex": "npm run prepare:workspace && docker compose -f compose.yaml -f docker/compose.codex.yaml up --build -d"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.8.0",
     "express": "^5.1.0",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",

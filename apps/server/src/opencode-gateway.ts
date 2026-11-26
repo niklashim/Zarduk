@@ -23,7 +23,8 @@ import {
   specialistSessionPrompt,
 } from "./opencode-session.js";
 import { checkpoint } from "./checkpoints.js";
-import { reviewedTaskMaxChars } from "./specialist-context.js";
+import { pinContext, pinnedContext, runtimeModel } from "./context-models.js";
+import { fitRoleProfile, reviewedTaskMaxChars } from "./specialist-context.js";
 import { redactSecrets } from "../../../packages/shared/src/secrets.js";
 
 const token = config.workerTokenDir
@@ -77,18 +78,40 @@ async function oc(
     );
   return value;
 }
-const tags = await fetch(config.ollamaUrl + "/api/tags", {
-  signal: AbortSignal.timeout(4000),
-})
-  .then((r) => r.json())
-  .catch(() => ({ models: [] }));
+const listTags = () =>
+  fetch(config.ollamaUrl + "/api/tags", {
+    signal: AbortSignal.timeout(4000),
+  })
+    .then((r) => r.json())
+    .catch(() => ({ models: [] }));
+// OpenCode reads the model list once, here, and talks to Ollama over /v1, which
+// ignores num_ctx. Pin a context window for every tool-capable model first so
+// each one is registered under a name that really gets that context.
+let tags = await listTags();
+let created = false;
+for (const m of (tags.models || []) as {
+  name: string;
+  capabilities?: string[];
+}[]) {
+  const toolCapable = m.capabilities
+    ? m.capabilities.includes("tools")
+    : [config.opencodeModel, config.ollamaModel].includes(m.name);
+  if (!toolCapable) continue;
+  const pin = await pinContext(m.name);
+  if (pin.name !== m.name && !tags.models.some((t: any) => t.name === pin.name))
+    created = true;
+}
+if (created) tags = await listTags();
+const registered = new Set<string>(
+  (tags.models || []).map((m: { name: string }) => m.name),
+);
 const policy = {
   update: "disable",
   share: "disabled",
   snapshots: false,
   formatter: false,
   lsp: false,
-  model: `ollama/${config.opencodeModel}`,
+  model: `ollama/${runtimeModel(config.opencodeModel)}`,
   policies: [
     { action: "provider.use", resource: "*", effect: "deny" },
     ...["ollama", "openai", "opencode"].map((resource) => ({
@@ -121,9 +144,9 @@ const policy = {
   permissions: [{ action: "*", resource: "*", effect: "deny" }],
   agents: {
     build: { steps: 12 },
-    title: { model: `ollama/${config.ollamaModel}` },
-    summary: { model: `ollama/${config.ollamaModel}` },
-    compaction: { model: `ollama/${config.ollamaModel}` },
+    title: { model: `ollama/${runtimeModel(config.ollamaModel)}` },
+    summary: { model: `ollama/${runtimeModel(config.ollamaModel)}` },
+    compaction: { model: `ollama/${runtimeModel(config.ollamaModel)}` },
   },
   providers: {
     ollama: {
@@ -136,7 +159,10 @@ const policy = {
           {
             name: m.name,
             capabilities: { tools: true },
-            limit: { context: config.codingContext, output: 2048 },
+            limit: {
+              context: pinnedContext(m.name) || config.codingContext,
+              output: 2048,
+            },
             body: { reasoning_effort: "none" },
             variants: [
               {
@@ -303,6 +329,37 @@ for (const file of [
       if (c.until > cooldown.until) cooldown = c;
     } catch {}
   }
+// A model pulled or selected after boot gets its pinned variant now, but
+// OpenCode only learns about it on restart. Under Docker the container restarts
+// automatically, so exit once no run or manager call is in flight.
+let restartReason: string | undefined;
+let managerCalls = 0;
+function scheduleRestart(reason: string) {
+  if (restartReason) return;
+  restartReason = reason;
+  if (!config.workerTokenDir) {
+    console.warn(`${reason}. Restart the OpenCode worker to register it.`);
+    return;
+  }
+  console.log(`${reason}. Restarting the OpenCode worker once idle.`);
+  const timer = setInterval(() => {
+    const busy =
+      managerCalls > 0 ||
+      [...runs.values()].some((run) =>
+        ["preparing", "running"].includes(run.state),
+      );
+    if (busy) return;
+    clearInterval(timer);
+    process.exit(0);
+  }, 2000);
+}
+/** Pin `model` and report whether OpenCode can already use the result. */
+async function ensureRegistered(model: string) {
+  const pin = await pinContext(model);
+  if (registered.has(pin.name)) return pin.name;
+  scheduleRestart(`Prepared ${pin.name} for ${model}`);
+  return undefined;
+}
 const app = express();
 app.get("/health", (_q, r) =>
   r.json({
@@ -310,6 +367,7 @@ app.get("/health", (_q, r) =>
     version: "OpenCode 2.3.0",
     model: config.opencodeModel,
     backend: "opencode-v2",
+    ...(restartReason ? { restartPending: restartReason } : {}),
   }),
 );
 app.use((q, r, next) => {
@@ -435,6 +493,7 @@ app.post("/manager/settings", async (q, r) => {
   if (input.localModel !== undefined) {
     config.ollamaModel = input.localModel;
     config.opencodeModel = input.localModel;
+    await ensureRegistered(input.localModel);
   }
   writeFileSync(
     root + "/manager.json",
@@ -448,6 +507,8 @@ app.post("/manager/settings", async (q, r) => {
   r.json({ model: managerModel, localFallback: managerLocalFallback });
 });
 app.post("/manager", async (q, r) => {
+  managerCalls++;
+  r.once("close", () => managerCalls--);
   const input = z
     .object({
       prompt: z.string().min(1).max(400000),
@@ -477,7 +538,7 @@ app.post("/manager", async (q, r) => {
   r.once("close", stop);
   const signal = AbortSignal.any([
     controller.signal,
-    AbortSignal.timeout(240000),
+    AbortSignal.timeout(config.managerTimeout),
   ]);
   try {
     const c = await catalog();
@@ -675,18 +736,34 @@ app.post("/runs", async (q, r) => {
       save();
       throw e;
     }
-  } else
-    model = c.models.find(
-      (m: any) =>
-        m.providerID === "ollama" &&
-        m.id === (input.model || config.opencodeModel) &&
-        m.enabled,
-    );
+  } else {
+    const requested = input.model || config.opencodeModel;
+    const runtime = await ensureRegistered(requested);
+    model =
+      runtime &&
+      c.models.find(
+        (m: any) => m.providerID === "ollama" && m.id === runtime && m.enabled,
+      );
+    if (!runtime) {
+      run.state = "failed";
+      save();
+      throw Object.assign(
+        Error(
+          `Zarduk just prepared '${requested}' with a ${config.codingContext.toLocaleString("en-US")}-token context window. The OpenCode worker restarts automatically to register it; approve the task again in about a minute.`,
+        ),
+        { status: 409 },
+      );
+    }
+  }
   if (!model) {
     run.state = "failed";
     save();
     throw Object.assign(
-      Error("Selected model unavailable; no provider fallback attempted"),
+      Error(
+        input.provider === "cloud"
+          ? "Selected model unavailable; no provider fallback attempted"
+          : `Ollama model '${input.model || config.opencodeModel}' is not registered with OpenCode; no provider fallback attempted. OpenCode loads the Ollama model list when the worker starts, so run "docker compose restart worker" after pulling or creating a model.`,
+      ),
       { status: 409 },
     );
   }
@@ -737,7 +814,22 @@ app.post("/runs", async (q, r) => {
     let promptLimited = false;
     try {
       await oc(`/api/session/${session.id}/prompt`, {
-        text: specialistSessionPrompt(project.path, input, publicUrls),
+        text: specialistSessionPrompt(
+          project.path,
+          model.providerID === "ollama"
+            ? {
+                ...input,
+                assignment: {
+                  ...input.assignment,
+                  instructions: fitRoleProfile(
+                    input.assignment.instructions,
+                    pinnedContext(model.id) || config.codingContext,
+                  ),
+                },
+              }
+            : input,
+          publicUrls,
+        ),
       });
     } catch (error) {
       if (model.providerID !== "openai" || !subscriptionLimit(error))

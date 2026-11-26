@@ -567,7 +567,7 @@ export function organizationApi(
     store.event(
       null,
       "manager.profiles_reviewed",
-      `Reviewed ${reviewedAgents.length} saved agent Markdown profiles in ${room.name}: ${reviewedAgents.map((a) => a.name).join(", ")}`,
+      `Matched against ${reviewedAgents.length} agent profile summaries in ${room.name}: ${reviewedAgents.map((a) => a.name).join(", ")}`,
     );
     const result = {
       ...decision,

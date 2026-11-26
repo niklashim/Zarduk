@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { config } from "./config.js";
 import { requireModel } from "./models.js";
+import { pinContext } from "./context-models.js";
 import { gateway } from "./opencode-v2.js";
 import type { Store } from "./store.js";
 
@@ -10,6 +11,7 @@ export async function selectLocalModel(store: Store, raw: unknown) {
     .strict()
     .parse(raw);
   await requireModel(model);
+  const pin = await pinContext(model);
   if (config.executionBackend === "opencode-v2")
     await gateway("/manager/settings", { localModel: model });
   store.saveSetting("local:defaultModel", model);
@@ -18,7 +20,7 @@ export async function selectLocalModel(store: Store, raw: unknown) {
   store.event(
     null,
     "model.default_changed",
-    `Default Ollama model: ${model}. Future local tasks and manager fallback only; active tasks and explicit agent preferences retained.`,
+    `Default Ollama model: ${model}${pin.name !== model ? ` (runs as ${pin.name} with a ${pin.context.toLocaleString("en-US")}-token context)` : ""}. Future local tasks and manager fallback only; active tasks and explicit agent preferences retained.`,
   );
   return { model };
 }

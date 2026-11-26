@@ -20,7 +20,7 @@ test("general workspace startup has no engine UI or engine validation requests",
   );
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: "Connectors", exact: true })
+    .getByRole("button", { name: "Settings & Connectors", exact: true })
     .click();
   await page
     .locator("main details > summary")

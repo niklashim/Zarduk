@@ -5,9 +5,13 @@
   align-items: center;
   padding: 16px 20px;
   margin-bottom: 18px;
-  border: 1px solid #443655;
+  border: 1px solid hsl(var(--nh, 267.1) calc(var(--nk, 1) * 22.3%) 27.3%);
   border-radius: 11px;
-  background: linear-gradient(120deg, #221b31, #141420);
+  background: linear-gradient(
+    120deg,
+    hsl(var(--nh, 259.1) calc(var(--nk, 1) * 28.9%) 14.9%),
+    hsl(var(--nh, 240) calc(var(--nk, 1) * 23.1%) 10.2%)
+  );
 }
 .org-global strong,
 .org-global small {
@@ -16,7 +20,7 @@
 }
 .org-global small,
 .org-workbench small {
-  color: #a79bb9;
+  color: hsl(var(--nh, 264) calc(var(--nk, 1) * 17.6%) 66.7%);
   font-size: 11px;
 }
 .org-background-tasks {
@@ -44,7 +48,8 @@
   flex-wrap: wrap;
   gap: 8px;
   padding: 15px 18px;
-  border-bottom: 1px solid #342c45;
+  border-bottom: 1px solid
+    hsl(var(--nh, 259.2) calc(var(--nk, 1) * 22.1%) 22.2%);
 }
 .org-tabs button {
   font-size: 12px;
@@ -59,7 +64,7 @@
 }
 .org-team-intro p,
 .org-workbench p {
-  color: #b4a8c6;
+  color: hsl(var(--nh, 264) calc(var(--nk, 1) * 20.8%) 71.8%);
   font-size: 12px;
   line-height: 1.65;
 }
@@ -74,16 +79,16 @@
 }
 .org-member {
   padding: 15px;
-  border: 1px dashed #584366;
+  border: 1px dashed hsl(var(--nh, 276) calc(var(--nk, 1) * 20.7%) 33.1%);
   border-radius: 9px;
-  background: #1d192b;
+  background: hsl(var(--nh, 253.3) calc(var(--nk, 1) * 26.5%) 13.3%);
   min-width: 0;
   transition: border-color 0.15s;
 }
 .org-member:hover,
 .org-member.selected {
-  border-color: #be91f3;
-  background: #292036;
+  border-color: hsl(var(--ah, 267.6) calc(var(--ak, 1) * 80.3%) 76.1%);
+  background: hsl(var(--nh, 264.5) calc(var(--nk, 1) * 25.6%) 16.9%);
 }
 .org-member-name {
   font-size: 13px;
@@ -111,15 +116,15 @@
 .org-skill-chips span {
   font-size: 9px;
   padding: 4px 6px;
-  background: #342740;
-  border: 1px solid #4c385d;
+  background: hsl(var(--nh, 271.2) calc(var(--nk, 1) * 24.3%) 20.2%);
+  border: 1px solid hsl(var(--nh, 272.4) calc(var(--nk, 1) * 24.8%) 29.2%);
   border-radius: 4px;
-  color: #c9b4de;
+  color: hsl(var(--nh, 270) calc(var(--nk, 1) * 38.9%) 78.8%);
 }
 .org-skill-drawer {
   padding: 19px;
-  background: #14121e;
-  border-left: 1px solid #3c304c;
+  background: hsl(var(--nh, 250) calc(var(--nk, 1) * 25%) 9.4%);
+  border-left: 1px solid hsl(var(--nh, 265.7) calc(var(--nk, 1) * 22.6%) 24.3%);
   max-height: 1100px;
   overflow: auto;
 }
@@ -142,9 +147,9 @@
 .org-workbench select,
 .org-workbench textarea {
   width: 100%;
-  border: 1px solid #4d3b61;
-  background: #100f19;
-  color: #e7ddee;
+  border: 1px solid hsl(var(--nh, 268.4) calc(var(--nk, 1) * 24.4%) 30.6%);
+  background: hsl(var(--nh, 246) calc(var(--nk, 1) * 25%) 7.8%);
+  color: hsl(var(--nh, 275.3) calc(var(--nk, 1) * 33.3%) 90%);
   border-radius: 6px;
   padding: 9px;
   font: inherit;
@@ -153,8 +158,8 @@
 }
 .org-skill {
   padding: 14px 12px;
-  background: #201b2d;
-  border: 1px solid #443450;
+  background: hsl(var(--nh, 256.7) calc(var(--nk, 1) * 25%) 14.1%);
+  border: 1px solid hsl(var(--nh, 274.3) calc(var(--nk, 1) * 21.2%) 25.9%);
   border-radius: 8px;
   margin-bottom: 10px;
   cursor: grab;
@@ -176,8 +181,8 @@
 .org-agent-editor {
   margin-top: 20px;
   padding: 18px;
-  border: 1px solid #463553;
-  background: #181521;
+  border: 1px solid hsl(var(--nh, 274) calc(var(--nk, 1) * 22.1%) 26.7%);
+  background: hsl(var(--nh, 255) calc(var(--nk, 1) * 22.2%) 10.6%);
   border-radius: 9px;
 }
 .org-create label,
@@ -185,7 +190,7 @@
 .org-config > label {
   display: block;
   font-size: 12px;
-  color: #c8bad5;
+  color: hsl(var(--nh, 271.1) calc(var(--nk, 1) * 24.3%) 78.2%);
   margin: 10px 0;
 }
 .org-form-grid {
@@ -194,7 +199,7 @@
   gap: 10px;
 }
 .org-workbench fieldset {
-  border: 1px solid #44344f;
+  border: 1px solid hsl(var(--nh, 275.6) calc(var(--nk, 1) * 20.6%) 25.7%);
   margin: 15px 0;
   padding: 10px;
   border-radius: 6px;
@@ -209,7 +214,7 @@
   gap: 8px;
 }
 .org-check input {
-  accent-color: #b38bdf;
+  accent-color: hsl(var(--ah, 268.6) calc(var(--ak, 1) * 56.8%) 71%);
 }
 .org-actions {
   display: flex;
@@ -224,7 +229,7 @@
   display: flex;
   justify-content: space-between;
   padding: 8px;
-  border-bottom: 1px solid #33283c;
+  border-bottom: 1px solid hsl(var(--nh, 273) calc(var(--nk, 1) * 20%) 19.6%);
   font-size: 12px;
 }
 .org-preset-form {
@@ -259,8 +264,8 @@
 }
 .org-template-grid article {
   padding: 15px;
-  background: #1d1829;
-  border: 1px solid #44334f;
+  background: hsl(var(--nh, 257.6) calc(var(--nk, 1) * 26.2%) 12.7%);
+  border: 1px solid hsl(var(--nh, 276.4) calc(var(--nk, 1) * 21.5%) 25.5%);
   border-radius: 8px;
   min-width: 0;
 }
@@ -268,7 +273,7 @@
   margin: 0;
 }
 .org-workbench a {
-  color: #cba3f7;
+  color: hsl(var(--ah, 268.6) calc(var(--ak, 1) * 84%) 80.4%);
 }
 .org-workbench pre {
   font-size: 11px;
@@ -277,19 +282,19 @@
   overflow-wrap: anywhere;
   max-height: 400px;
   overflow: auto;
-  background: #100e18;
+  background: hsl(var(--nh, 252) calc(var(--nk, 1) * 26.3%) 7.5%);
   padding: 14px;
-  border: 1px solid #403049;
+  border: 1px solid hsl(var(--nh, 278.4) calc(var(--nk, 1) * 20.7%) 23.7%);
   border-radius: 7px;
 }
 .org-workbench details {
   margin: 12px 0;
   font-size: 11px;
-  color: #b7a3c9;
+  color: hsl(var(--nh, 271.6) calc(var(--nk, 1) * 26%) 71.4%);
 }
 .org-agency {
   margin-top: 24px;
-  border-top: 1px solid #443450;
+  border-top: 1px solid hsl(var(--nh, 274.3) calc(var(--nk, 1) * 21.2%) 25.9%);
   padding-top: 20px;
 }
 .org-agency-results {
@@ -301,10 +306,10 @@
   margin: 15px 0;
 }
 .org-profile-button {
-  background: #211a2e;
-  border: 1px solid #493359;
+  background: hsl(var(--nh, 261) calc(var(--nk, 1) * 27.8%) 14.1%);
+  border: 1px solid hsl(var(--nh, 274.7) calc(var(--nk, 1) * 27.1%) 27.5%);
   border-radius: 7px;
-  color: #d9c7e7;
+  color: hsl(var(--nh, 273.8) calc(var(--nk, 1) * 40%) 84.3%);
   padding: 12px;
   text-align: left;
   cursor: pointer;
@@ -316,12 +321,12 @@
 }
 .org-profile-button span {
   font-size: 11px;
-  color: #b38cde;
+  color: hsl(var(--ah, 268.5) calc(var(--ak, 1) * 55.4%) 71%);
 }
 .org-profile-preview {
   margin-top: 18px;
   padding: 20px;
-  border: 1px solid #71508f;
+  border: 1px solid hsl(var(--nh, 271.4) calc(var(--nk, 1) * 28.3%) 43.7%);
   border-radius: 9px;
 }
 .org-all-tasks {
@@ -331,7 +336,7 @@
 }
 .org-all-tasks article {
   padding: 12px;
-  border: 1px solid #403148;
+  border: 1px solid hsl(var(--nh, 279.1) calc(var(--nk, 1) * 19%) 23.7%);
   border-radius: 7px;
 }
 .org-all-tasks small {
@@ -366,10 +371,10 @@
 }
 .world-room-label {
   font-size: 11px;
-  color: #c8b1df;
+  color: hsl(var(--nh, 270) calc(var(--nk, 1) * 41.8%) 78.4%);
 }
 .org-instance-drop-note {
-  fill: #af91c4;
+  fill: hsl(var(--nh, 275.3) calc(var(--nk, 1) * 30.2%) 66.9%);
   font-size: 9px;
 }
 @media (max-width: 1150px) {
@@ -399,7 +404,7 @@
   }
   .org-skill-drawer {
     border-left: 0;
-    border-top: 1px solid #443450;
+    border-top: 1px solid hsl(var(--nh, 274.3) calc(var(--nk, 1) * 21.2%) 25.9%);
     max-height: 600px;
   }
   .org-template-grid,
@@ -450,9 +455,9 @@
 }
 .world-room-label select {
   margin-left: 10px;
-  background: #21192e;
-  color: #e6d7f3;
-  border: 1px solid #635075;
+  background: hsl(var(--nh, 262.9) calc(var(--nk, 1) * 29.6%) 13.9%);
+  color: hsl(var(--nh, 272.1) calc(var(--nk, 1) * 53.8%) 89.8%);
+  border: 1px solid hsl(var(--nh, 270.8) calc(var(--nk, 1) * 18.8%) 38.6%);
   border-radius: 6px;
   padding: 8px;
   max-width: 280px;
@@ -480,7 +485,7 @@
 }
 
 .instruction-editor {
-  border-block: 1px solid #39324e;
+  border-block: 1px solid hsl(var(--nh, 255) calc(var(--nk, 1) * 21.9%) 25.1%);
   padding: 18px 0;
   margin: 18px 0;
   min-width: 0;
@@ -507,7 +512,7 @@
   overflow-wrap: anywhere;
   max-height: 380px;
   overflow: auto;
-  background: #13111d;
+  background: hsl(var(--nh, 250) calc(var(--nk, 1) * 26.1%) 9%);
   padding: 12px;
   font-size: 12px;
 }
@@ -527,7 +532,7 @@
 }
 .instruction-history {
   padding: 12px 0;
-  border-bottom: 1px solid #39324e;
+  border-bottom: 1px solid hsl(var(--nh, 255) calc(var(--nk, 1) * 21.9%) 25.1%);
 }
 .instruction-history small {
   display: block;
@@ -620,7 +625,7 @@
 }
 .org-skill summary {
   cursor: pointer;
-  color: #ae9abb;
+  color: hsl(var(--nh, 276.4) calc(var(--nk, 1) * 19.5%) 66.9%);
   font-size: 10px;
 }
 .org-skill .button {
@@ -647,7 +652,7 @@
 }
 .template-library-filters label {
   font-size: 11px;
-  color: #baabc9;
+  color: hsl(var(--nh, 270) calc(var(--nk, 1) * 21.7%) 72.9%);
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -666,16 +671,16 @@
   gap: 5px;
   text-align: left;
   padding: 10px 14px;
-  border: 1px dashed #69537e;
-  background: #211a2e;
-  color: #d6c5e9;
+  border: 1px dashed hsl(var(--nh, 270.7) calc(var(--nk, 1) * 20.6%) 41%);
+  background: hsl(var(--nh, 261) calc(var(--nk, 1) * 27.8%) 14.1%);
+  color: hsl(var(--nh, 268.3) calc(var(--nk, 1) * 45%) 84.3%);
   border-radius: 8px;
   cursor: pointer;
 }
 .template-room-target.selected,
 .template-room-target:hover {
-  border-color: #bd95e9;
-  background: #322540;
+  border-color: hsl(var(--ah, 268.6) calc(var(--ak, 1) * 65.6%) 74.9%);
+  background: hsl(var(--nh, 268.9) calc(var(--nk, 1) * 26.7%) 19.8%);
 }
 .template-room-target strong {
   font-size: 12px;
@@ -685,7 +690,7 @@
 }
 .template-results-heading {
   font-size: 12px;
-  color: #d5c1e7;
+  color: hsl(var(--nh, 271.6) calc(var(--nk, 1) * 44.2%) 83.1%);
   margin-top: 4px;
 }
 .template-results-heading p {
@@ -696,7 +701,7 @@
   align-items: center;
   gap: 5px;
   font-size: 10px;
-  color: #b598cf;
+  color: hsl(var(--nh, 271.6) calc(var(--nk, 1) * 36.4%) 70.4%);
   margin-bottom: 8px;
 }
 .template-specialty {
@@ -719,11 +724,11 @@
   justify-content: center;
   gap: 12px;
   font-size: 11px;
-  color: #b9a9cc;
+  color: hsl(var(--nh, 267.4) calc(var(--nk, 1) * 25.5%) 73.1%);
 }
 .template-local-preview {
   margin-top: 20px;
-  border: 1px solid #6b4a86;
+  border: 1px solid hsl(var(--nh, 273) calc(var(--nk, 1) * 28.8%) 40.8%);
   padding: 16px;
   border-radius: 9px;
 }
@@ -747,7 +752,7 @@
   margin: 12px 0;
 }
 .agency-bulk-import [role="status"] {
-  color: #bdafce;
+  color: hsl(var(--nh, 267.1) calc(var(--nk, 1) * 24%) 74.7%);
   font-size: 12px;
 }
 .agency-bulk-import [role="status"] p {

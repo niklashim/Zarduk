@@ -138,3 +138,48 @@ it("missing profiles and persistence failure leave no partial rooms, agents or t
   }
   expect(organization(store)).toEqual(before);
 });
+it("the general starting team adds a coordinator, a developer and QA using compact local profiles", () => {
+  const room = createStudio(
+    store,
+    input({
+      name: "Web App",
+      team: "general",
+      executionAccess: "project",
+      approveWorkspaceEdits: true,
+    }),
+  );
+  expect(room.department.description).toBe("Project manager, developer and QA");
+  expect(room.instances.map((a) => a.name)).toEqual([
+    "Project Manager",
+    "Developer",
+    "QA Tester",
+  ]);
+  const templates = organization(store).templates;
+  const [pm, dev, qa] = room.instances;
+  expect(templates.find((t) => t.id === pm.templateId)).toMatchObject({
+    baseRole: "dev_manager",
+    discipline: "local",
+  });
+  // The coordinator never executes, so it never gets edit access.
+  expect(pm.permissions).toMatchObject({
+    workspace: "read",
+    tools: "restricted",
+  });
+  expect(dev.permissions).toMatchObject({
+    workspace: "edit",
+    tools: "project",
+  });
+  expect(qa.permissions).toMatchObject({ workspace: "edit", tools: "project" });
+  for (const a of room.instances)
+    expect(
+      templates.find((t) => t.id === a.templateId)!.instructions.length,
+    ).toBeLessThan(6000);
+  // A second general studio reuses the same templates.
+  const again = createStudio(store, input({ name: "API", team: "general" }));
+  expect(again.instances.map((a) => a.templateId)).toEqual(
+    room.instances.map((a) => a.templateId),
+  );
+  expect(again.instances.every((a) => a.permissions.workspace === "read")).toBe(
+    true,
+  );
+});

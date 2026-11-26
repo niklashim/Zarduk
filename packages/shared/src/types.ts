@@ -75,7 +75,10 @@ export interface Epic {
   managerModel?: string;
   localAfterQuota?: boolean;
   summary?: string;
+  /** Owner feedback the Project Manager has not acted on yet. */
   feedback?: string;
+  /** Earlier feedback already turned into work (most recent last, max 5). */
+  addressedFeedback?: string[];
 }
 export interface Task extends TaskInput {
   localFallbackRunId?: string;
@@ -172,6 +175,7 @@ export interface StudioSettings {
   executionBackend: string;
   claudeConfigured: boolean;
   claudeModel: string;
+  claudeAuth: "api_key" | "console" | "none";
   ollamaUrl: string;
   ollamaModel: string;
   opencodeModel: string;
@@ -193,6 +197,15 @@ export interface Health {
       memoryBytes?: number;
       runner?: string;
     }[];
+    /** Whether the OpenCode model really gets the context Studio expects. */
+    context?: {
+      model: string;
+      required: number;
+      pinned?: number;
+      loaded?: number;
+      gpuPercent?: number;
+      status: "ok" | "unpinned" | "too_small";
+    };
   };
   opencode: {
     backend?: string;
@@ -200,6 +213,8 @@ export interface Health {
     version?: string;
     model: string;
     error?: string;
+    /** Set while the worker waits to restart and register a new model. */
+    restartPending?: string;
   };
   system: {
     scope: string;
@@ -332,7 +347,8 @@ export const transitions: Record<TaskState, readonly TaskState[]> = {
     "blocked",
     "interrupted",
   ],
-  blocked: ["queued", "cancelled", "interrupted"],
+  // waiting_dependency: an approved Codex handoff whose task has dependencies.
+  blocked: ["queued", "waiting_dependency", "cancelled", "interrupted"],
   running: ["validating", "completed", "failed", "cancelled", "interrupted"],
   validating: ["completed", "failed", "cancelled", "interrupted"],
   completed: [],

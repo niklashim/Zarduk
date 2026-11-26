@@ -283,17 +283,27 @@ it("restart retains queued requests and awaiting review, but never replays inter
   expect(store.task(queued.id).intake?.plan).toEqual(plan);
   expect(manager.pump).not.toHaveBeenCalled();
 });
-it("honors the global inference lease and recovers only the explicitly selected old proposal", async () => {
+it("assigns already-routed work during another room's inference, but waits for the lease before preparing", async () => {
   const p = await route();
   store.saveProposal(p);
   const t = intake.recoverProposal(p.id);
   expect(intake.recoverProposal(p.id).id).toBe(t.id);
   route.mockClear();
   const release = inference.acquire("Other room task");
+  try {
+    intake.pump();
+    // The saved routing needs no model, so assignment proceeds…
+    await until(() => store.task(t.id).intake?.phase === "queued_preparation");
+    await new Promise((r) => setTimeout(r, 0));
+    intake.pump();
+    await new Promise((r) => setTimeout(r, 50));
+    // …but local preparation (inference) waits for the lease.
+    expect(store.task(t.id).intake?.phase).toBe("queued_preparation");
+  } finally {
+    release();
+  }
   intake.pump();
-  expect(store.task(t.id).intake?.phase).toBe("queued");
-  release();
-  await ready(t.id);
+  await until(() => store.task(t.id).state === "awaiting_approval");
   expect(route).not.toHaveBeenCalled();
   expect(store.task(t.id).routing?.id).toBe(p.id);
   expect(manager.pump).not.toHaveBeenCalled();

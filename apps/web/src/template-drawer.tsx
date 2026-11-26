@@ -9,6 +9,28 @@ import {
   agencyCategoryLabel,
 } from "../../../packages/shared/src/agency.js";
 import { studioRequest } from "./director.js";
+import { fitForTokens } from "../../../packages/shared/src/local-agents.js";
+import type { AgentInstance } from "../../../packages/shared/src/organization.js";
+import { usePreference, type AgentScope } from "./preferences.js";
+
+type Fit = "compact" | "local16k" | "large";
+const fitOptions: { id: Fit; label: string }[] = [
+  { id: "compact", label: "Compact" },
+  { id: "local16k", label: "Local 16K" },
+  { id: "large", label: "Large · Cloud" },
+];
+const scopeFits: Record<AgentScope, Fit[]> = {
+  all: ["compact", "local16k", "large"],
+  local: ["compact", "local16k"],
+  cloud: ["large"],
+};
+
+/** The snapshot omits instruction bodies but keeps their size. */
+const fitOf = (t: AgentTemplate) =>
+  fitForTokens(
+    (t as AgentTemplate & { instructionTokens?: number }).instructionTokens ??
+      Math.ceil(t.instructions.length / 4),
+  );
 
 export function TemplateDrawer({
   preferredProvider,
@@ -27,8 +49,13 @@ export function TemplateDrawer({
   departmentId: string;
   onChanged: () => void;
 }) {
-  const [search, setSearch] = useState(guided ? "DevOps Automator" : "");
-  const [category, setCategory] = useState("");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState(
+    guided ? agencyCategoryLabel("local") : "",
+  );
+  const [scope] = usePreference("agentScope");
+  const [fits, setFits] = useState<Fit[]>(() => scopeFits[scope]);
+  useEffect(() => setFits(scopeFits[scope]), [scope]);
   const [targetRoom, setTargetRoom] = useState(departmentId);
   const [page, setPage] = useState(0);
   const [preview, setPreview] = useState<AgentTemplate>();
@@ -40,18 +67,25 @@ export function TemplateDrawer({
     previewHeading.current?.focus();
   }, [preview?.id]);
   useEffect(() => setTargetRoom(departmentId), [departmentId]);
-  useEffect(() => setPage(0), [search, category]);
+  useEffect(() => setPage(0), [search, category, fits]);
   const rooms = org.departments.filter((d) => !d.disabled);
   const groups = Array.from(
     new Set(templates.map((t) => agencyCategoryLabel(t.discipline))),
   ).sort();
-  const matches = templates.filter(
-    (t) =>
-      (!category || agencyCategoryLabel(t.discipline) === category) &&
-      `${t.name} ${t.specialty} ${agencyCategoryLabel(t.discipline)} ${t.source?.path || ""}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
+  const matches = templates
+    .filter(
+      (t) =>
+        (!category || agencyCategoryLabel(t.discipline) === category) &&
+        fits.includes(fitOf(t).fit) &&
+        `${t.name} ${t.specialty} ${agencyCategoryLabel(t.discipline)} ${t.source?.path || ""}`
+          .toLowerCase()
+          .includes(search.toLowerCase()),
+    )
+    // Compact local profiles first: they're the best fit for small models.
+    .sort(
+      (a, b) =>
+        Number(b.discipline === "local") - Number(a.discipline === "local"),
+    );
   const pages = Math.max(1, Math.ceil(matches.length / 24));
   const current = Math.min(page, pages - 1);
   const purpose = Object.values(agencyCategories).find(
@@ -65,21 +99,20 @@ export function TemplateDrawer({
     setNotice("");
     setError("");
     try {
-      await studioRequest("/org/instances", {
-        templateId: id,
-        preferredProvider,
-        departmentId: roomId,
-        name: template.name,
-      });
+      const { instance } = await studioRequest<{ instance: AgentInstance }>(
+        "/org/instances",
+        {
+          templateId: id,
+          preferredProvider,
+          departmentId: roomId,
+          name: template.name,
+        },
+      );
       setNotice(
-        `Added ${template.name} to ${room.name} · read-only instance. No task started.`,
+        `Added ${template.name} to ${room.name} · ${instance.permissions.workspace === "edit" ? "can edit the workspace" : "read-only"}. No task started.`,
       );
       onChanged();
-      if (
-        guided &&
-        template.source?.path === "engineering/engineering-devops-automator.md"
-      )
-        onGuidedAdd?.(roomId);
+      if (guided) onGuidedAdd?.(roomId);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -100,7 +133,8 @@ export function TemplateDrawer({
       {guided && (
         <p role="status">
           Choose the room under <strong>Add agents to</strong>, then click{" "}
-          <strong>Add to room</strong> on DevOps Automator.
+          <strong>Add to room</strong> on a specialist. Compact profiles suit
+          local models; use the category menu for the full library.
         </p>
       )}
       <div className="template-library-filters">
@@ -134,6 +168,26 @@ export function TemplateDrawer({
             ))}
           </select>
         </label>
+        <fieldset className="fit-filter">
+          <legend>Profile size</legend>
+          {fitOptions.map((o) => (
+            <label key={o.id}>
+              <input
+                type="checkbox"
+                checked={fits.includes(o.id)}
+                onChange={(e) =>
+                  setFits((old) =>
+                    e.target.checked
+                      ? [...old, o.id]
+                      : old.filter((f) => f !== o.id),
+                  )
+                }
+              />
+              {o.label} ({templates.filter((t) => fitOf(t).fit === o.id).length}
+              )
+            </label>
+          ))}
+        </fieldset>
         <label>
           Add agents to
           <select
@@ -215,6 +269,13 @@ export function TemplateDrawer({
             <span className="template-category">
               <GripVertical size={13} />
               {agencyCategoryLabel(t.discipline)}
+            </span>
+            <span
+              className={`fit-badge fit-${fitOf(t).fit}`}
+              title={`Profile adds about ${fitOf(t).tokens.toLocaleString("en-US")} tokens to every task prompt. Compact and 16K profiles leave room for your files on a 16K local model.`}
+            >
+              {fitOf(t).label} · ~{fitOf(t).tokens.toLocaleString("en-US")}{" "}
+              tokens
             </span>
             <h4>{t.name}</h4>
             <p className="template-specialty">{t.specialty}</p>

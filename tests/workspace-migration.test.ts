@@ -226,9 +226,16 @@ it("installs the attributed catalog offline, retires untouched starters and keep
   });
   const visible = currentLibraryTemplates(org.templates, org.instances);
   expect(visible.length).toBeGreaterThan(250);
+  const library = visible.filter((t) => t.discipline !== "local");
   expect(
-    visible.every((t) => t.instructions.trim() && t.source?.license === "MIT"),
+    library.every((t) => t.instructions.trim() && t.source?.license === "MIT"),
   ).toBe(true);
+  // Compact local-edition profiles install alongside the library.
+  const local = visible.filter((t) => t.discipline === "local");
+  expect(local.map((t) => t.name)).toEqual(
+    expect.arrayContaining(["Project Manager", "Developer", "QA Tester"]),
+  );
+  expect(local.every((t) => t.instructions.length < 6000)).toBe(true);
   const devops = visible.find((t) => t.name === "DevOps Automator")!;
   store.saveRecord("instance", {
     ...pm.instance,

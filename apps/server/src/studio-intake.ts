@@ -168,7 +168,9 @@ export class StudioIntake {
   private active?: { id: string; controller: AbortController };
   private timer: ReturnType<typeof setInterval>;
   private stopped = false;
-  private readinessAt = 0;
+  // Per-task back-off for requests waiting on a model, so one waiting request
+  // never blocks later requests in other rooms (head-of-line blocking).
+  private waitingUntil = new Map<string, number>();
   constructor(
     private store: Store,
     private manager: Pick<TaskManager, "pump">,
@@ -351,12 +353,18 @@ export class StudioIntake {
     stage: number,
     routing: RoutingDecision,
   ) {
-    const task = this.queueAssignedTask(title, {
-      ...routing,
-      targetProjectId: epic.projectId,
-      targetDepartmentId: epic.departmentId!,
-      executionMode: routing.executionMode || epic.executionMode,
-    });
+    // The Project Manager already wrote a concrete brief for this stage, so
+    // skip the separate local planning call: review the brief, then execute.
+    const task = this.queueAssignedTask(
+      title,
+      {
+        ...routing,
+        targetProjectId: epic.projectId,
+        targetDepartmentId: epic.departmentId!,
+        executionMode: routing.executionMode || epic.executionMode,
+      },
+      "single",
+    );
     return this.store.patch(task.id, { epicId: epic.id, epicStage: stage });
   }
   queueAssignedTask(
@@ -526,14 +534,16 @@ export class StudioIntake {
       this.close();
       return;
     }
-    if (
-      this.stopped ||
-      this.active ||
-      inference.busy ||
-      Date.now() < this.readinessAt
-    )
-      return;
-    const task = this.store.nextIntake();
+    if (this.stopped || this.active) return;
+    const now = Date.now();
+    for (const [id, until] of this.waitingUntil)
+      if (until <= now) this.waitingUntil.delete(id);
+    // While a model is busy, still assign requests whose specialist is already
+    // known (tagged or saved routing): that step needs no inference, and it
+    // lets the owner review and pre-approve the next task during a long run.
+    const task = this.store.nextIntake([...this.waitingUntil.keys()], {
+      routedOnly: inference.busy,
+    });
     if (!task) return;
     const controller = new AbortController();
     this.active = { id: task.id, controller };
@@ -681,7 +691,7 @@ export class StudioIntake {
           this.store.patch(id, { queueReason: reason });
           this.store.event(id, "request.waiting", reason);
         }
-        this.readinessAt = Date.now() + 5000;
+        this.waitingUntil.set(id, Date.now() + 5000);
         return;
       }
     }

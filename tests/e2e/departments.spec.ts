@@ -73,7 +73,7 @@ test("skill drag and drop attaches dependencies without granting permissions; cl
     .click();
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: "Connectors", exact: true })
+    .getByRole("button", { name: "Settings & Connectors", exact: true })
     .click();
   await page
     .getByText("Rooms, skills & advanced configuration", { exact: true })
@@ -147,7 +147,7 @@ test("Agency profiles are previewed and selectively imported with immutable attr
     .click();
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: "Connectors", exact: true })
+    .getByRole("button", { name: "Settings & Connectors", exact: true })
     .click();
   await page
     .getByText("Rooms, skills & advanced configuration", { exact: true })

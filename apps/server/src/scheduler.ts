@@ -2,6 +2,7 @@ import { config } from "./config.js";
 import type { Store } from "./store.js";
 import type { Task } from "../../../packages/shared/src/types.js";
 import { agentInstance, skillCompatibility, fail } from "./organization.js";
+import { contextVariantName, runtimeModel } from "./context-models.js";
 export const defaultSchedulerPolicy = {
   concurrency: 1,
   localMemoryBudgetBytes: 8 * 1024 ** 3,
@@ -139,10 +140,20 @@ export async function admission(
   const model = r.models.find((m) => m.name === task.model);
   if (!model)
     return `Waiting: local model ${task.model} is unavailable; no download attempted`;
-  const loaded = r.loaded.find((m) => m.name === task.model);
+  // Runs use the context-pinned variant, which shares the base model's
+  // weights: a loaded variant is this task's allocation, not another model's.
+  const names = new Set([
+    task.model,
+    runtimeModel(task.model),
+    contextVariantName(
+      task.model.replace(/:latest$/, ""),
+      config.codingContext,
+    ),
+  ]);
+  const loaded = r.loaded.find((m) => names.has(m.name));
   const candidate = loaded?.size_vram || loaded?.size || model.size;
   const others = r.loaded
-    .filter((m) => m.name !== task.model)
+    .filter((m) => !names.has(m.name))
     .reduce((n, m) => n + (m.size_vram || m.size || 0), 0);
   if (candidate && candidate + others > policy.localMemoryBudgetBytes)
     return `Waiting: Ollama-reported/model-file allocation estimate ${candidate + others} bytes exceeds owner budget ${policy.localMemoryBudgetBytes}. No model was unloaded automatically.`;

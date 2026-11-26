@@ -100,7 +100,7 @@ test("dashboard connects to real backend, task editor is accessible, and navigat
   ).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  for (const name of ["Agents", "Tasks", "Logs", "Connectors"]) {
+  for (const name of ["Agents", "Tasks", "Logs", "Settings & Connectors"]) {
     await page
       .getByRole("navigation")
       .getByRole("button", { name, exact: true })

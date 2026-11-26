@@ -2,6 +2,11 @@ export const agencyCategories: Record<
   string,
   { label: string; purpose: string }
 > = {
+  local: {
+    label: "Local (compact)",
+    purpose:
+      "Short profiles sized for local models, leaving the context window for your files.",
+  },
   academic: {
     label: "Academic",
     purpose: "Research methods, teaching, and academic writing.",

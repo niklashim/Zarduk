@@ -6,6 +6,12 @@ import { organization, fail, newId, saveInstance } from "./organization.js";
 import { godotStudioTeam } from "../../../packages/shared/src/studio-presets.js";
 import { currentLibraryTemplates } from "../../../packages/shared/src/agency.js";
 import {
+  generalStudioTeam,
+  localAgentTemplateId,
+  localAgents,
+} from "../../../packages/shared/src/local-agents.js";
+import { installLocalAgents } from "./bundled-agency.js";
+import {
   templateSchema,
   type AgentInstance,
   type Department,
@@ -17,7 +23,7 @@ const inputSchema = z
     name: z.string().trim().min(1).max(80),
     projectId: z.string().min(1).max(80),
     preferredProvider: z.enum(["local", "cloud"]).optional(),
-    team: z.enum(["empty", "godot"]).default("empty"),
+    team: z.enum(["empty", "general", "godot"]).default("empty"),
     executionAccess: z.enum(["restricted", "project"]).default("restricted"),
     approveWorkspaceEdits: z.boolean().default(false),
   })
@@ -44,6 +50,7 @@ export function createStudio(
   const projectTools = input.executionAccess === "project";
   if (projectTools && !input.approveWorkspaceEdits)
     fail("Approve project tools before enabling workspace edits", 403);
+  if (input.team === "general") installLocalAgents(store);
   const org = organization(store);
   if (
     org.departments.some(
@@ -81,7 +88,9 @@ export function createStudio(
     description:
       input.team === "godot"
         ? "Godot game development, design, graphics, audio and QA"
-        : "Custom studio",
+        : input.team === "general"
+          ? "Project manager, developer and QA"
+          : "Custom studio",
     executionAccess: input.executionAccess,
     accent: "#9a86e8",
     disabled: false,
@@ -134,6 +143,33 @@ export function createStudio(
       };
       instances.push(saveInstance(store, a, projectTools).instance);
     }
+    if (input.team === "general")
+      for (const key of generalStudioTeam) {
+        const agent = localAgents.find((a) => a.key === key)!;
+        // The coordinator never executes, so it never needs edit access.
+        const edits = projectTools && !agent.coordinator;
+        const a: AgentInstance = {
+          id: newId("agent"),
+          templateId: localAgentTemplateId(key),
+          departmentId: room.id,
+          name: agent.name,
+          enabled: true,
+          removedAt: null,
+          skillIds: [],
+          preferredModel: null,
+          preferredProvider: input.preferredProvider || "local",
+          executionTool: "opencode",
+          permissions: {
+            projectIds: [room.projectId],
+            workspace: edits ? "edit" : "read",
+            tools: edits ? "project" : "restricted",
+            sensitive: [],
+          },
+          createdAt: now,
+          updatedAt: now,
+        };
+        instances.push(saveInstance(store, a, edits).instance);
+      }
     const result = { department: room, instances };
     store.saveRecord("studio_creation", {
       id: input.requestId,

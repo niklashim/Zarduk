@@ -6,6 +6,8 @@ import { Store } from "./store.js";
 import { TaskManager } from "./tasks.js";
 import { createApp } from "./app.js";
 import { restoreLocalModel } from "./local-model.js";
+import { pinContext } from "./context-models.js";
+import { cancelClaudeLogin } from "./claude-login.js";
 
 mkdirSync(config.dataDir, { recursive: true });
 const store = new Store(path.join(config.dataDir, "studio.sqlite"));
@@ -18,6 +20,10 @@ if (config.executionBackend === "opencode-v2") {
     config.opencodeModel = connection.managerLocalModel;
   }
 }
+// Pin the default model's context window so local tasks are not truncated.
+// Background: Studio must start even when Ollama is offline.
+for (const model of new Set([config.opencodeModel, config.ollamaModel]))
+  void pinContext(model);
 const tasks = new TaskManager(store);
 await tasks.recover();
 const { app, close } = createApp(store, tasks);
@@ -28,6 +34,7 @@ const server = app.listen(config.port, config.host, () => {
 for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.on(signal, () => {
     close();
+    cancelClaudeLogin();
     void tasks
       .shutdown()
       .catch((error) => console.error("Worker shutdown:", error.message))

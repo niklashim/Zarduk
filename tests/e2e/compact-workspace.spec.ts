@@ -56,7 +56,7 @@ test("Studio filters current work and keeps workflow help on demand; Tasks shows
     "Agents",
     "Tasks",
     "Logs",
-    "Connectors",
+    "Settings & Connectors",
   ]);
   await expect(page.locator("main textarea:visible")).toHaveCount(2);
   const guide = page
@@ -106,7 +106,7 @@ test("Studio filters current work and keeps workflow help on demand; Tasks shows
     path: "test-results/zarduk-compact-tasks.png",
     fullPage: true,
   });
-  await nav.getByRole("button", { name: "Connectors", exact: true }).click();
+  await nav.getByRole("button", { name: "Settings & Connectors", exact: true }).click();
   const codex = await (await request.get("/api/codex")).json();
   const connection = page.getByRole("region", {
     name:

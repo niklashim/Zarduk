@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile, realpath, rename, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import type { Project } from "../../../packages/shared/src/types.js";
 
@@ -55,7 +62,18 @@ export async function writeGuidance(
       { status: 409 },
     );
   const file = await guidancePath(project);
-  await writeFile(file + ".zarduk-tmp", markdown, { mode: 0o644 });
-  await rename(file + ".zarduk-tmp", file);
+  try {
+    // Write a temporary file and swap it in, so a crash never leaves half a
+    // file behind.
+    await writeFile(file + ".zarduk-tmp", markdown, { mode: 0o644 });
+    await rename(file + ".zarduk-tmp", file);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    // Some mounts let the worker edit existing files but not create new ones
+    // in the folder (host/container user mismatch): write the file in place.
+    if (code !== "EACCES" && code !== "EPERM") throw error;
+    await rm(file + ".zarduk-tmp", { force: true }).catch(() => undefined);
+    await writeFile(file, markdown);
+  }
   return { exists: true, markdown, digest: digest(markdown) };
 }

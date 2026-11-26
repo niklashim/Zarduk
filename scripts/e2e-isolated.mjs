@@ -48,6 +48,10 @@ try {
   console.log(`Isolated stack ${project} (workspace ${sandbox})`);
   if (run("node", ["scripts/prepare-workspace.mjs"]) !== 0)
     throw Error("Workspace preparation failed");
+  // On Linux (e.g. GitHub Actions) bind mounts keep host ownership, and the
+  // worker runs as a different user, so it couldn't write to the throwaway
+  // workspace. These are temp folders, so opening them up is safe.
+  if (process.platform === "linux") run("chmod", ["-R", "a+rwX", sandbox]);
   if (compose("build") !== 0) throw Error("Build failed");
   if (compose("up", "-d", "--wait", "studio") !== 0)
     throw Error("Stack did not become healthy");

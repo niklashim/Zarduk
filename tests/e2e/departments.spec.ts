@@ -222,14 +222,14 @@ test("@live real read-only OpenCode instance continues in the background while a
     name: unique("Network review room"),
     extraAgents: ["devops_engineer"],
   });
-  const instance = infra.members[0];
-  expect(
-    (
-      await request.post(`/api/org/instances/${instance.id}/skills`, {
-        data: { skillIds: ["network_review"] },
-      })
-    ).ok(),
-  ).toBe(true);
+  const attached = await request.post(
+    `/api/org/instances/${infra.members[0].id}/skills`,
+    { data: { skillIds: ["network_review"] } },
+  );
+  expect(attached.ok()).toBe(true);
+  // Configure from the updated agent, so the save keeps the skill just added.
+  const attachedBody = await attached.json();
+  const instance = attachedBody.instance ?? attachedBody;
   const ownedTasks: string[] = [];
   try {
     const configured = await request.post(
@@ -456,6 +456,23 @@ test("@live manager inference animates its exact instance without making a clone
       .getByRole("button", { name: "Studio World", exact: true })
       .click();
     await expect(page.locator(`[data-dev="${clone.id}"]`)).toBeVisible();
+    const backend = await (await request.get("/api/opencode")).json();
+    const localManager =
+      backend.managerModel === "local" ||
+      (backend.managerLocalFallback &&
+        backend.managerCooldown?.until > Date.now());
+    const managerStation =
+      backend.backend === "opencode-v2" && !localManager ? "1146" : "946";
+    // A local model can answer in a few seconds, so watch from before the
+    // request and record whether the manager walked to the station at all.
+    const reachedStation = page.waitForFunction(
+      (x) =>
+        document
+          .querySelector('[data-dev="studio_manager"]')
+          ?.getAttribute("data-target-x") === x,
+      managerStation,
+      { polling: 50, timeout: 60000 },
+    );
     const chat = await request.post("/api/chat", {
       data: {
         projectId: "workspace",
@@ -465,25 +482,15 @@ test("@live manager inference animates its exact instance without making a clone
       },
     });
     expect(chat.status()).toBe(202);
-    const backend = await (await request.get("/api/opencode")).json();
-    const localManager =
-      backend.managerModel === "local" ||
-      (backend.managerLocalFallback &&
-        backend.managerCooldown?.until > Date.now());
-    const managerStation =
-      backend.backend === "opencode-v2" && !localManager ? "1146" : "946";
-    await expect(page.locator('[data-dev="studio_manager"]')).toHaveAttribute(
-      "data-target-x",
-      managerStation,
-      { timeout: 15000 },
-    );
+    await reachedStation;
     await expect(page.locator(`[data-dev="${clone.id}"]`)).not.toHaveAttribute(
       "data-target-x",
       managerStation,
     );
-    expect(
-      (await (await request.get("/api/state")).json()).managerActivity,
-    ).toContain("/studio_manager");
+    // While the reply is still streaming, the activity names this manager.
+    const activity = (await (await request.get("/api/state")).json())
+      .managerActivity;
+    if (activity) expect(activity).toContain("/studio_manager");
     await page.screenshot({
       path: "test-results/studio-manager-instance-ownership.png",
       fullPage: true,

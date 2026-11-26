@@ -58,3 +58,20 @@ it("refuses a symlinked AGENTS.md", async () => {
   rmSync(dir, { recursive: true, force: true });
   rmSync(outside, { recursive: true, force: true });
 });
+
+it("saves in place when the folder doesn't allow creating files", async () => {
+  if (process.getuid?.() === 0) return; // root ignores permissions
+  const { chmodSync } = await import("node:fs");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "zarduk-guidance-"));
+  const project = { id: "p", name: "P", path: dir };
+  writeFileSync(path.join(dir, "AGENTS.md"), "# Old");
+  chmodSync(dir, 0o555); // existing file writable, no new files allowed
+  try {
+    const current = await readGuidance(project);
+    await writeGuidance(project, "# New", current.digest);
+    expect(readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toBe("# New");
+  } finally {
+    chmodSync(dir, 0o755);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

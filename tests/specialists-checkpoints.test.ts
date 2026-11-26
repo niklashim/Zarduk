@@ -83,3 +83,45 @@ it("creates real Git checkpoint refs without changing HEAD, staging or dirty con
   expect(await readFile(path.join(root, "game.gd"), "utf8")).toBe("modified");
   await expect(git(["rev-parse", "--verify", "HEAD"])).rejects.toThrow();
 });
+
+it("checkpoints a selected subfolder without capturing dirty sibling files", async () => {
+  const root = await temp();
+  const folder = path.join(root, "selected");
+  const git = async (...args: string[]) =>
+    (await exec("git", args, { cwd: root })).stdout.trim();
+  await git("init");
+  await mkdir(folder);
+  await writeFile(path.join(folder, "removed.txt"), "original");
+  await writeFile(path.join(root, "sibling.txt"), "original");
+  await git("add", ".");
+  await git(
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@localhost",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-m",
+    "Initial",
+  );
+  const head = await git("rev-parse", "HEAD");
+  await writeFile(path.join(root, "sibling.txt"), "staged sibling edit");
+  await git("add", "sibling.txt");
+  const index = await git("ls-files", "--stage");
+  await rm(path.join(folder, "removed.txt"));
+  await writeFile(path.join(folder, "new.txt"), "selected change");
+  const saved = await checkpoint(
+    { id: "sub", name: "Selected", path: folder },
+    true,
+  );
+  expect(await git("show", `${saved.ref}:selected/new.txt`)).toBe(
+    "selected change",
+  );
+  expect(await git("ls-tree", "-r", "--name-only", saved.ref)).toBe(
+    "selected/new.txt\nsibling.txt",
+  );
+  expect(await git("show", `${saved.ref}:sibling.txt`)).toBe("original");
+  expect(await git("rev-parse", "HEAD")).toBe(head);
+  expect(await git("ls-files", "--stage")).toBe(index);
+});

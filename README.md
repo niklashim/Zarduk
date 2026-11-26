@@ -28,10 +28,24 @@ If you want to limit which projects the worker can reach, copy `.env.example` to
 
 If you start the containers directly with `docker compose up --build -d`, the worker creates its authentication token in the private `worker-auth` volume on first boot. Studio reads it from a read-only mount. The npm startup command also prepares the workspace guidance files, Git repository, and optional host bridge. For an installation stuck on a missing `/bridge/token`, update the checkout and rerun `docker compose up --build -d`; existing Studio and OpenCode data volumes can stay in place.
 
-Use **Open project folder…** in the workspace dropdown to select an existing
-repository from the mounted project library. The default library is the parent
-directory of this repository. Projects stay in their original locations, and
+Use **Open project folder…** in the workspace dropdown to browse the mounted
+project library. The default library is the parent directory of this
+repository. Set `PROJECTS_ROOT` to an absolute host path, such as
+`/Users/yourname`, to browse that directory and paste absolute paths into the
+picker. To browse across the host filesystem, set `PROJECTS_ROOT=/`. Docker
+Desktop must allow sharing the chosen location. The OpenCode worker has
+read/write access to the mount within the permissions Docker and the host
+provide. Use a narrower mount when you only need a specific set of folders.
+
+After changing `PROJECTS_ROOT`, run `npm run docker:up` to apply the mount.
+Previously registered folders are tied to their original mount. Select them
+again if you change the root. Projects stay in their original locations, and
 each task keeps the room and workspace selected when it was submitted.
+
+Writable tasks still require checkpoint consent. Zarduk uses the containing
+Git repository to checkpoint changes within the selected folder. For folders
+outside a Git repository, the first approved writable run initializes Git in
+the selected folder.
 
 ## Tour the app
 

@@ -71,6 +71,31 @@ it("project browser registers original folders, survives restart, rejects traver
     new ProjectCatalog(root, [], file).load(),
   ).resolves.toBeUndefined();
 });
+it("maps absolute host paths to the mounted library", async () => {
+  const root = await temp();
+  const file = path.join(await temp(), "catalog.json");
+  await mkdir(path.join(root, "Volumes", "Drive", "project"), {
+    recursive: true,
+  });
+  const catalog = new ProjectCatalog(root, [], file, "/");
+  expect(await catalog.browse()).toMatchObject({
+    hostRoot: "/",
+    canSelect: false,
+  });
+  await expect(catalog.register("/")).rejects.toThrow(
+    /below the filesystem root/,
+  );
+  expect(await catalog.browse("/Volumes/Drive")).toMatchObject({
+    relativePath: "Volumes/Drive",
+    canSelect: true,
+    folders: [{ name: "project", relativePath: "Volumes/Drive/project" }],
+  });
+  const project = await catalog.register("/Volumes/Drive/project");
+  expect(project.path).toBe(path.join(root, "Volumes", "Drive", "project"));
+  expect(await catalog.register("Volumes/Drive/project")).toEqual(project);
+  const limited = new ProjectCatalog(root, [], file, "/Users/dev");
+  await expect(limited.browse("/Users/developer")).rejects.toThrow(/inside/);
+});
 it("free manager has no implicit local, paid, or alternative-free fallback", () => {
   const free = {
     id: "deepseek-v4.1-flash-free",

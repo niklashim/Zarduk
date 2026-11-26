@@ -1,38 +1,41 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import type { Project } from "../../../packages/shared/src/types.js";
 const exec = promisify(execFile);
 export async function checkpoint(project: Project, consent: boolean) {
   if (!consent) throw new Error("Explicit checkpoint consent is required");
-  const args = [
-    "-c",
-    "safe.directory=" + project.path,
-    "-c",
-    "core.hooksPath=/dev/null",
-  ];
+  const directory = await realpath(project.path);
+  const args = ["-c", "core.hooksPath=/dev/null"];
   const git = async (command: string[], env = process.env) =>
     (
       await exec("git", [...args, ...command], {
-        cwd: project.path,
+        cwd: directory,
         env,
         timeout: 120000,
         maxBuffer: 1024 * 1024,
       })
     ).stdout.trim();
-  let root: string;
   try {
-    root = await git(["rev-parse", "--show-toplevel"]);
-  } catch {
-    await git(["init"]);
-    root = await git(["rev-parse", "--show-toplevel"]);
-  }
-  if (root !== project.path)
-    throw new Error(
-      "Checkpoint requires the project to be its own Git working tree",
+    // A bind-mounted repository may have a different owner from the worker.
+    // Discover its root first, then scope Git's ownership exception to that root.
+    const root = await git(
+      ["-c", "safe.directory=*", "rev-parse", "--show-toplevel"],
+      { ...process.env, LC_ALL: "C" },
     );
+    args.push("-c", "safe.directory=" + root);
+  } catch (error) {
+    if (
+      !String((error as { stderr?: string }).stderr).includes(
+        "not a git repository",
+      )
+    )
+      throw error;
+    args.push("-c", "safe.directory=" + directory);
+    await git(["init"]);
+  }
   const gitdir = await git(["rev-parse", "--absolute-git-dir"]);
   const index = path.join(gitdir, `studio-index-${randomUUID()}`);
   const env = {
@@ -51,6 +54,7 @@ export async function checkpoint(project: Project, consent: boolean) {
       /* Empty repo. */
     }
     await git(parent ? ["read-tree", parent] : ["read-tree", "--empty"], env);
+    // From the project directory, "." limits staging to the selected subtree.
     await git(["add", "-A", "--", "."], env);
     const tree = await git(["write-tree"], env);
     const commit = await git(

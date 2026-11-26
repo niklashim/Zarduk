@@ -21,20 +21,31 @@ export class ProjectCatalog {
   ) {
     this.fixed = new Set(projects.map((p) => p.id));
   }
-  async directory(relative = "") {
-    if (path.isAbsolute(relative) || relative.split(/[\\/]/).includes(".."))
+  private get hostRoot() {
+    return path.isAbsolute(this.scope) ? path.resolve(this.scope) : null;
+  }
+  private relative(folder: string) {
+    const relative =
+      path.isAbsolute(folder) && this.hostRoot
+        ? path.relative(this.hostRoot, folder)
+        : folder;
+    if (
+      folder.split("/").includes("..") ||
+      path.isAbsolute(relative) ||
+      relative.split("/").includes("..")
+    )
       throw Object.assign(
         Error("Choose a folder inside the mounted projects root"),
         { status: 403 },
       );
+    return relative;
+  }
+  async directory(folder = "") {
+    const relative = this.relative(folder);
     const root = await realpath(this.root),
       requested = path.resolve(root, relative);
     const actual = await realpath(requested);
-    if (
-      actual !== requested ||
-      (actual !== root && !actual.startsWith(root + path.sep)) ||
-      !(await stat(actual)).isDirectory()
-    )
+    if (actual !== requested || !(await stat(actual)).isDirectory())
       throw Object.assign(
         Error(
           "Project folder must be a real directory inside the mounted projects root",
@@ -54,8 +65,8 @@ export class ProjectCatalog {
       throw e;
     }
     for (const p of saved) {
-      const relative = path.relative(await realpath(this.root), p.path);
       try {
+        const relative = path.relative(await realpath(this.root), p.path);
         if ((await this.directory(relative)) !== p.path) continue;
       } catch {
         continue;
@@ -63,21 +74,25 @@ export class ProjectCatalog {
       if (!this.projects.some((v) => v.id === p.id)) this.projects.push(p);
     }
   }
-  async browse(relative = "") {
-    const dir = await this.directory(relative);
+  async browse(folder = "") {
+    const dir = await this.directory(folder);
+    const relative = path.relative(await realpath(this.root), dir);
     const folders = (await readdir(dir, { withFileTypes: true }))
-      .filter(
-        (e) =>
-          e.isDirectory() &&
-          !e.name.startsWith(".") &&
-          !["node_modules", "dist", "data"].includes(e.name),
-      )
+      .filter((e) => e.isDirectory() && !e.name.startsWith("."))
       .map((e) => ({
         name: e.name,
-        relativePath: path.posix.join(relative.replaceAll("\\", "/"), e.name),
+        relativePath: path.join(relative, e.name),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    return { relativePath: relative, folders, projects: this.projects };
+    const hostRoot = this.hostRoot;
+    const canSelect = Boolean(relative || hostRoot !== "/");
+    return {
+      relativePath: relative,
+      hostRoot,
+      canSelect,
+      folders,
+      projects: this.projects,
+    };
   }
   async register(relative: string) {
     const previous = this.pending;
@@ -88,6 +103,13 @@ export class ProjectCatalog {
     await previous;
     try {
       const dir = await this.directory(relative);
+      if (this.hostRoot === "/" && dir === (await realpath(this.root)))
+        throw Object.assign(
+          Error("Choose a project folder below the filesystem root"),
+          {
+            status: 403,
+          },
+        );
       const old = this.projects.find((p) => p.path === dir);
       if (old) return old;
       const project = {
@@ -105,10 +127,7 @@ export class ProjectCatalog {
         this.file + ".tmp",
         JSON.stringify({
           scope: this.scope,
-          projects: next.filter(
-            (p) =>
-              p.path === this.root || p.path.startsWith(this.root + path.sep),
-          ),
+          projects: next.filter((p) => !this.fixed.has(p.id)),
         }),
         { mode: 0o600 },
       );

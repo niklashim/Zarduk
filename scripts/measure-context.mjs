@@ -33,11 +33,13 @@ const base = `http://127.0.0.1:${port}/api`;
 
 // 1. Logging proxy: forwards everything to Ollama, keeps /v1 chat bodies.
 const captured = [];
+const proxied = [];
 const proxy = http.createServer((req, res) => {
   const chunks = [];
   req.on("data", (c) => chunks.push(c));
   req.on("end", () => {
     const body = Buffer.concat(chunks);
+    proxied.push(`${req.method} ${req.url}`);
     if (req.url?.startsWith("/v1/chat/completions"))
       try {
         captured.push(JSON.parse(body.toString("utf8")));
@@ -139,7 +141,21 @@ try {
     checkpoint: !waiting.assignment?.readOnly,
   });
   console.log("Approved; waiting for OpenCode's first model request…");
-  await until(() => captured.length > 0, 600000, "the first model request");
+  let last = "";
+  await until(
+    async () => {
+      if (captured.length) return true;
+      const t = (await api("/state")).tasks.find((x) => x.id === task.id);
+      const now =
+        `${t?.state} ${t?.queueReason || ""} ${t?.error || ""}`.trim();
+      if (now !== last) console.log(`  task: ${(last = now)}`);
+      if (["failed", "cancelled", "completed"].includes(t?.state))
+        throw Error(`Task ended (${now}) before any model request was seen`);
+      return false;
+    },
+    600000,
+    "the first model request",
+  );
   const first = captured[0];
   // 2. Exact size: replay the first request to a freshly loaded model.
   const runtime = first.model;
@@ -189,6 +205,9 @@ try {
   status = 0;
 } catch (error) {
   console.error(error.message);
+  console.error("--- worker log (last 60 lines) ---");
+  run("docker", ["compose", "-p", project, "logs", "--tail", "60", "worker"]);
+  console.error("--- proxy saw ---", proxied.slice(-15).join("\n"));
 } finally {
   compose("down", "-v", "--remove-orphans", "--rmi", "local");
   rmSync(sandbox, { recursive: true, force: true });

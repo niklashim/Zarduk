@@ -3639,6 +3639,7 @@ select[aria-label="Project tool access"] {
   display: flex;
   align-items: center;
   gap: 6px;
+}
 /* Project picker: Folders on this Mac (host-folders.tsx) */
 .project-picker-tabs {
   display: flex;

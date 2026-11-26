@@ -92,11 +92,6 @@ test("confirming the profile swap moves agents to their full library profiles", 
   request,
   studio,
 }) => {
-  // Known app bug: POST /api/org/instances/:id/swap-profile saves through
-  // saveInstance(), which rejects any templateId change ("Template versions
-  // are immutable bindings", apps/server/src/organization.ts). Every swap
-  // fails. Remove this line once the endpoint works.
-  test.fail();
   await page.goto("/");
   await selectRoom(page, studio.room.id);
   await switchToCloud(page);

@@ -66,6 +66,21 @@ export function hostFolderRoutes(
     if (config.executionBackend !== "opencode-v2")
       fail("Folders on this Mac require the OpenCode Docker backend", 409);
   };
+  // Adding or removing a folder recreates the containers, which would cut
+  // running work short.
+  const requireIdle = () => {
+    if (
+      store
+        .tasks()
+        .some((t) =>
+          ["connecting", "queued", "running", "validating"].includes(t.state),
+        )
+    )
+      fail(
+        "Adding or removing a folder restarts the containers. Wait for running tasks to finish or cancel them first.",
+        409,
+      );
+  };
   app.get("/api/host-folders", async (_req, res) => {
     requireBackend();
     const folders = await gateway<SharedFolderView[]>("/projects/shared");
@@ -115,6 +130,7 @@ export function hostFolderRoutes(
       .object({ path: z.string().min(1).max(4096) })
       .strict()
       .parse(req.body);
+    requireIdle();
     const result = await viaBridge<{ folder: SharedFolderView }>(
       "/folders/share",
       input,
@@ -133,6 +149,7 @@ export function hostFolderRoutes(
       .object({ id: z.string().regex(/^[a-z0-9-]{1,40}-[0-9a-f]{10}$/) })
       .strict()
       .parse(req.body);
+    requireIdle();
     const folders = await gateway<SharedFolderView[]>("/projects/shared");
     const folder = folders.find((f) => f.id === id);
     if (folder?.projectId) {

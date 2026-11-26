@@ -14,10 +14,16 @@
 .world-heading h1 {
   font-size: 32px;
   letter-spacing: -1px;
-  color: hsl(var(--nh, 273.6) calc(var(--nk, 1) * 67.6%) 92.7%);
+  color: light-dark(
+    hsl(var(--nh, 273.6) calc(var(--nk, 1) * 67.6%) 15.3%),
+    hsl(var(--nh, 273.6) calc(var(--nk, 1) * 67.6%) 92.7%)
+  );
 }
 .world-heading p {
-  color: hsl(var(--nh, 279.4) calc(var(--nk, 1) * 19%) 67.1%);
+  color: light-dark(
+    hsl(var(--nh, 279.4) calc(var(--nk, 1) * 19%) 37.2%),
+    hsl(var(--nh, 279.4) calc(var(--nk, 1) * 19%) 67.1%)
+  );
   font-size: 12px;
   margin-top: 8px;
 }
@@ -36,12 +42,25 @@
   padding: 13px 16px;
   background: linear-gradient(
     120deg,
-    hsl(var(--nh, 258.5) calc(var(--nk, 1) * 28.9%) 17.6%),
-    hsl(var(--nh, 252.9) calc(var(--nk, 1) * 24.1%) 11.4%)
+    light-dark(
+      hsl(var(--nh, 258.5) calc(var(--nk, 1) * 28.9%) 89.4%),
+      hsl(var(--nh, 258.5) calc(var(--nk, 1) * 28.9%) 17.6%)
+    ),
+    light-dark(
+      hsl(var(--nh, 252.9) calc(var(--nk, 1) * 24.1%) 93.2%),
+      hsl(var(--nh, 252.9) calc(var(--nk, 1) * 24.1%) 11.4%)
+    )
   );
-  border: 1px solid hsl(var(--nh, 268.3) calc(var(--nk, 1) * 22%) 32.2%);
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 268.3) calc(var(--nk, 1) * 22%) 75.8%),
+      hsl(var(--nh, 268.3) calc(var(--nk, 1) * 22%) 32.2%)
+    );
   border-radius: 9px;
-  color: hsl(var(--nh, 268.3) calc(var(--nk, 1) * 40.5%) 74.3%);
+  color: light-dark(
+    hsl(var(--nh, 268.3) calc(var(--nk, 1) * 40.5%) 33.7%),
+    hsl(var(--nh, 268.3) calc(var(--nk, 1) * 40.5%) 74.3%)
+  );
   justify-content: flex-start;
 }
 .world-overview svg {
@@ -50,18 +69,27 @@
 }
 .world-overview span {
   font-size: 10px;
-  color: hsl(var(--nh, 275.7) calc(var(--nk, 1) * 27.4%) 73.5%);
+  color: light-dark(
+    hsl(var(--nh, 275.7) calc(var(--nk, 1) * 27.4%) 34.5%),
+    hsl(var(--nh, 275.7) calc(var(--nk, 1) * 27.4%) 73.5%)
+  );
 }
 .world-overview strong {
   display: block;
-  color: hsl(var(--nh, 272.7) calc(var(--nk, 1) * 78.6%) 94.5%);
+  color: light-dark(
+    hsl(var(--nh, 272.7) calc(var(--nk, 1) * 78.6%) 13.5%),
+    hsl(var(--nh, 272.7) calc(var(--nk, 1) * 78.6%) 94.5%)
+  );
   font-size: 23px;
   line-height: 1.1;
   margin-top: 6px;
 }
 .world-overview small {
   font-size: 10px;
-  color: hsl(var(--nh, 269.3) calc(var(--nk, 1) * 23.3%) 62.2%);
+  color: light-dark(
+    hsl(var(--nh, 269.3) calc(var(--nk, 1) * 23.3%) 39.1%),
+    hsl(var(--nh, 269.3) calc(var(--nk, 1) * 23.3%) 62.2%)
+  );
   font-weight: 400;
 }
 .world-connection {
@@ -69,36 +97,56 @@
   gap: 7px;
   align-items: center;
   font-size: 10px;
-  color: hsl(var(--nh, 269.2) calc(var(--nk, 1) * 21.6%) 66.5%);
+  color: light-dark(
+    hsl(var(--nh, 269.2) calc(var(--nk, 1) * 21.6%) 37.4%),
+    hsl(var(--nh, 269.2) calc(var(--nk, 1) * 21.6%) 66.5%)
+  );
   margin: 0 2px 10px;
 }
 .world-connection > span:last-child {
   margin-left: auto;
 }
 .world-connection.disconnected {
-  color: #e2b879;
+  color: light-dark(#80581c, #e2b879);
   padding: 8px 10px;
-  border: 1px solid #82683d;
+  border: 1px solid light-dark(#e1d4be, #82683d);
   border-radius: 5px;
-  background: #3d2c23;
+  background: light-dark(#eee5e1, #3d2c23);
 }
 .world-stage {
   background:
     radial-gradient(
       ellipse at 35% 50%,
-      hsl(var(--nh, 280) calc(var(--nk, 1) * 23.1%) 22.9% / 0.1),
+      light-dark(
+        hsl(var(--nh, 280) calc(var(--nk, 1) * 23.1%) 85.1% / 0.1),
+        hsl(var(--nh, 280) calc(var(--nk, 1) * 23.1%) 22.9% / 0.1)
+      ),
       transparent 65%
     ),
     linear-gradient(
-      hsl(var(--nh, 253.8) calc(var(--nk, 1) * 26.5%) 9.6%),
-      hsl(var(--nh, 257.1) calc(var(--nk, 1) * 25%) 11%)
+      light-dark(
+        hsl(var(--nh, 253.8) calc(var(--nk, 1) * 26.5%) 94.2%),
+        hsl(var(--nh, 253.8) calc(var(--nk, 1) * 26.5%) 9.6%)
+      ),
+      light-dark(
+        hsl(var(--nh, 257.1) calc(var(--nk, 1) * 25%) 93.4%),
+        hsl(var(--nh, 257.1) calc(var(--nk, 1) * 25%) 11%)
+      )
     );
-  border: 1px solid hsl(var(--nh, 273.5) calc(var(--nk, 1) * 22.4%) 29.8%);
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 273.5) calc(var(--nk, 1) * 22.4%) 78.2%),
+      hsl(var(--nh, 273.5) calc(var(--nk, 1) * 22.4%) 29.8%)
+    );
   border-radius: 12px;
   overflow: hidden;
   box-shadow:
-    inset 0 1px 0 hsl(var(--ah, 269.2) calc(var(--ak, 1) * 56.2%) 74.9% / 0.1),
-    0 10px 40px #0003;
+    inset 0 1px 0
+      light-dark(
+        hsl(var(--ah, 269.2) calc(var(--ak, 1) * 56.2%) 34.3% / 0.1),
+        hsl(var(--ah, 269.2) calc(var(--ak, 1) * 56.2%) 74.9% / 0.1)
+      ),
+    0 10px 40px light-dark(#00000017, #0003);
 }
 .studio-scene {
   display: block;
@@ -112,8 +160,11 @@
   outline: none;
 }
 .world-hotspot:focus-visible .actor-hit {
-  fill: hsl(var(--ah, 268.3) calc(var(--ak, 1) * 61.7%) 72.4% / 0.1);
-  stroke: #f3dab8;
+  fill: light-dark(
+    hsl(var(--ah, 268.3) calc(var(--ak, 1) * 61.7%) 35.4% / 0.1),
+    hsl(var(--ah, 268.3) calc(var(--ak, 1) * 61.7%) 72.4% / 0.1)
+  );
+  stroke: light-dark(#c37e21, #f3dab8);
   stroke-width: 3;
   stroke-dasharray: 4 4;
 }
@@ -121,12 +172,21 @@
 .world-hotspot:hover > rect:first-of-type,
 .world-hotspot:focus-visible .world-task-board > rect:first-of-type,
 .world-hotspot:hover .world-task-board > rect:first-of-type {
-  stroke: hsl(var(--nh, 275.8) calc(var(--nk, 1) * 100%) 88.8%) !important;
+  stroke: light-dark(
+    hsl(var(--nh, 275.8) calc(var(--nk, 1) * 100%) 19.2%),
+    hsl(var(--nh, 275.8) calc(var(--nk, 1) * 100%) 88.8%)
+  ) !important;
 }
 .dev-character:hover .actor-name rect,
 .dev-character:focus-visible .actor-name rect:first-child {
-  fill: hsl(var(--nh, 277.9) calc(var(--nk, 1) * 27.9%) 26.7%) !important;
-  stroke: hsl(var(--nh, 288.6) calc(var(--nk, 1) * 84%) 90.2%);
+  fill: light-dark(
+    hsl(var(--nh, 277.9) calc(var(--nk, 1) * 27.9%) 81.3%),
+    hsl(var(--nh, 277.9) calc(var(--nk, 1) * 27.9%) 26.7%)
+  ) !important;
+  stroke: light-dark(
+    hsl(var(--nh, 288.6) calc(var(--nk, 1) * 84%) 17.8%),
+    hsl(var(--nh, 288.6) calc(var(--nk, 1) * 84%) 90.2%)
+  );
   stroke-width: 3;
 }
 .world-roster {
@@ -136,8 +196,15 @@
   margin: 13px 0 18px;
 }
 .world-roster button {
-  background: hsl(var(--nh, 261) calc(var(--nk, 1) * 27.8%) 14.1%);
-  border: 1px solid hsl(var(--nh, 271) calc(var(--nk, 1) * 22.8%) 24.9%);
+  background: light-dark(
+    hsl(var(--nh, 261) calc(var(--nk, 1) * 27.8%) 91.5%),
+    hsl(var(--nh, 261) calc(var(--nk, 1) * 27.8%) 14.1%)
+  );
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 271) calc(var(--nk, 1) * 22.8%) 83.1%),
+      hsl(var(--nh, 271) calc(var(--nk, 1) * 22.8%) 24.9%)
+    );
   border-radius: 7px;
   padding: 9px 7px;
   display: flex;
@@ -149,18 +216,27 @@
 }
 .world-roster button:hover {
   border-color: var(--dev-accent);
-  background: hsl(var(--nh, 271.1) calc(var(--nk, 1) * 28.4%) 18.6%);
+  background: light-dark(
+    hsl(var(--nh, 271.1) calc(var(--nk, 1) * 28.4%) 88.8%),
+    hsl(var(--nh, 271.1) calc(var(--nk, 1) * 28.4%) 18.6%)
+  );
 }
 .world-roster strong {
   font-size: 10px;
-  color: hsl(var(--nh, 273.5) calc(var(--nk, 1) * 39.5%) 83.1%);
+  color: light-dark(
+    hsl(var(--nh, 273.5) calc(var(--nk, 1) * 39.5%) 24.9%),
+    hsl(var(--nh, 273.5) calc(var(--nk, 1) * 39.5%) 83.1%)
+  );
   font-weight: 500;
 }
 .world-roster small {
   display: block;
   width: 100%;
   font-size: 8px;
-  color: hsl(var(--nh, 271.9) calc(var(--nk, 1) * 23.9%) 61.4%);
+  color: light-dark(
+    hsl(var(--nh, 271.9) calc(var(--nk, 1) * 23.9%) 39.4%),
+    hsl(var(--nh, 271.9) calc(var(--nk, 1) * 23.9%) 61.4%)
+  );
   padding-left: 13px;
 }
 .roster-dot {
@@ -177,8 +253,15 @@
 }
 .world-task-row {
   background: transparent;
-  border-bottom: 1px solid hsl(var(--nh, 270) calc(var(--nk, 1) * 23.5%) 20%);
-  color: hsl(var(--nh, 278.7) calc(var(--nk, 1) * 34.8%) 82.5%);
+  border-bottom: 1px solid
+    light-dark(
+      hsl(var(--nh, 270) calc(var(--nk, 1) * 23.5%) 88%),
+      hsl(var(--nh, 270) calc(var(--nk, 1) * 23.5%) 20%)
+    );
+  color: light-dark(
+    hsl(var(--nh, 278.7) calc(var(--nk, 1) * 34.8%) 25.5%),
+    hsl(var(--nh, 278.7) calc(var(--nk, 1) * 34.8%) 82.5%)
+  );
   padding: 13px 15px;
   display: flex;
   flex-direction: column;
@@ -188,7 +271,10 @@
   gap: 7px;
 }
 .world-task-row:hover {
-  background: hsl(var(--nh, 267.9) calc(var(--nk, 1) * 32.6%) 16.9%);
+  background: light-dark(
+    hsl(var(--nh, 267.9) calc(var(--nk, 1) * 32.6%) 89.9%),
+    hsl(var(--nh, 267.9) calc(var(--nk, 1) * 32.6%) 16.9%)
+  );
 }
 .world-task-row strong {
   font-size: 11px;
@@ -196,7 +282,10 @@
 }
 .world-task-row small {
   font-size: 9px;
-  color: hsl(var(--nh, 274.7) calc(var(--nk, 1) * 23.8%) 62.9%);
+  color: light-dark(
+    hsl(var(--nh, 274.7) calc(var(--nk, 1) * 23.8%) 38.8%),
+    hsl(var(--nh, 274.7) calc(var(--nk, 1) * 23.8%) 62.9%)
+  );
   line-height: 1.6;
 }
 .world-empty {
@@ -214,11 +303,17 @@
 }
 .world-empty strong {
   font-size: 13px;
-  color: hsl(var(--nh, 276) calc(var(--nk, 1) * 35.1%) 77.6%);
+  color: light-dark(
+    hsl(var(--nh, 276) calc(var(--nk, 1) * 35.1%) 30.4%),
+    hsl(var(--nh, 276) calc(var(--nk, 1) * 35.1%) 77.6%)
+  );
 }
 .world-empty p {
   font-size: 10px;
-  color: hsl(var(--nh, 268.7) calc(var(--nk, 1) * 21.3%) 57.6%);
+  color: light-dark(
+    hsl(var(--nh, 268.7) calc(var(--nk, 1) * 21.3%) 41%),
+    hsl(var(--nh, 268.7) calc(var(--nk, 1) * 21.3%) 57.6%)
+  );
 }
 .world-infra-row {
   display: flex;
@@ -227,13 +322,22 @@
   background: transparent;
   padding: 16px 13px;
   border-bottom: 1px solid
-    hsl(var(--nh, 273.9) calc(var(--nk, 1) * 22.8%) 19.8%);
+    light-dark(
+      hsl(var(--nh, 273.9) calc(var(--nk, 1) * 22.8%) 88.1%),
+      hsl(var(--nh, 273.9) calc(var(--nk, 1) * 22.8%) 19.8%)
+    );
   font-size: 10px;
-  color: hsl(var(--nh, 273.8) calc(var(--nk, 1) * 38.6%) 80.2%);
+  color: light-dark(
+    hsl(var(--nh, 273.8) calc(var(--nk, 1) * 38.6%) 27.8%),
+    hsl(var(--nh, 273.8) calc(var(--nk, 1) * 38.6%) 80.2%)
+  );
   text-align: left;
 }
 .world-infra-row:hover {
-  background: hsl(var(--nh, 272.1) calc(var(--nk, 1) * 29.8%) 18.4%);
+  background: light-dark(
+    hsl(var(--nh, 272.1) calc(var(--nk, 1) * 29.8%) 89%),
+    hsl(var(--nh, 272.1) calc(var(--nk, 1) * 29.8%) 18.4%)
+  );
 }
 .world-infra-row .subtle {
   font-size: 9px;
@@ -241,7 +345,10 @@
 .world-infra-note {
   padding: 14px;
   font-size: 9px;
-  color: hsl(var(--nh, 274.7) calc(var(--nk, 1) * 16.5%) 54.9%);
+  color: light-dark(
+    hsl(var(--nh, 274.7) calc(var(--nk, 1) * 16.5%) 42%),
+    hsl(var(--nh, 274.7) calc(var(--nk, 1) * 16.5%) 54.9%)
+  );
   line-height: 1.7;
 }
 .world-inspector {
@@ -254,11 +361,21 @@
   z-index: 12;
   background: linear-gradient(
     135deg,
-    hsl(var(--nh, 271.4) calc(var(--nk, 1) * 29.6%) 13.9%),
-    hsl(var(--nh, 256.4) calc(var(--nk, 1) * 24.4%) 8.8%)
+    light-dark(
+      hsl(var(--nh, 271.4) calc(var(--nk, 1) * 29.6%) 91.7%),
+      hsl(var(--nh, 271.4) calc(var(--nk, 1) * 29.6%) 13.9%)
+    ),
+    light-dark(
+      hsl(var(--nh, 256.4) calc(var(--nk, 1) * 24.4%) 94.7%),
+      hsl(var(--nh, 256.4) calc(var(--nk, 1) * 24.4%) 8.8%)
+    )
   );
-  border-left: 1px solid hsl(var(--nh, 274) calc(var(--nk, 1) * 24.4%) 42.5%);
-  box-shadow: -20px 0 60px #0007;
+  border-left: 1px solid
+    light-dark(
+      hsl(var(--nh, 274) calc(var(--nk, 1) * 24.4%) 65.5%),
+      hsl(var(--nh, 274) calc(var(--nk, 1) * 24.4%) 42.5%)
+    );
+  box-shadow: -20px 0 60px light-dark(#00000036, #0007);
   display: flex;
   flex-direction: column;
 }
@@ -269,7 +386,10 @@
   justify-content: space-between;
   padding: 19px 20px;
   border-bottom: 1px solid
-    hsl(var(--nh, 277.5) calc(var(--nk, 1) * 27.4%) 28.6%);
+    light-dark(
+      hsl(var(--nh, 277.5) calc(var(--nk, 1) * 27.4%) 79.4%),
+      hsl(var(--nh, 277.5) calc(var(--nk, 1) * 27.4%) 28.6%)
+    );
 }
 .world-inspector h2 {
   font-size: 18px;
@@ -279,24 +399,36 @@
   padding: 20px;
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: hsl(var(--nh, 277.4) calc(var(--nk, 1) * 25.6%) 40.6%)
+  scrollbar-color: light-dark(
+      hsl(var(--nh, 277.4) calc(var(--nk, 1) * 25.6%) 67.4%),
+      hsl(var(--nh, 277.4) calc(var(--nk, 1) * 25.6%) 40.6%)
+    )
     transparent;
 }
 .inspector-scroll p {
   font-size: 12px;
-  color: hsl(var(--nh, 275.1) calc(var(--nk, 1) * 27.5%) 70.8%);
+  color: light-dark(
+    hsl(var(--nh, 275.1) calc(var(--nk, 1) * 27.5%) 35.7%),
+    hsl(var(--nh, 275.1) calc(var(--nk, 1) * 27.5%) 70.8%)
+  );
   margin-bottom: 14px;
   line-height: 1.8;
 }
 .inspector-scroll h3 {
   font-size: 16px;
-  color: hsl(var(--nh, 278.7) calc(var(--nk, 1) * 52.5%) 88.4%);
+  color: light-dark(
+    hsl(var(--nh, 278.7) calc(var(--nk, 1) * 52.5%) 19.6%),
+    hsl(var(--nh, 278.7) calc(var(--nk, 1) * 52.5%) 88.4%)
+  );
   margin: 20px 0 13px;
   line-height: 1.5;
 }
 .inspector-scroll h4 {
   font-size: 12px;
-  color: hsl(var(--nh, 276.5) calc(var(--nk, 1) * 40.8%) 75.5%);
+  color: light-dark(
+    hsl(var(--nh, 276.5) calc(var(--nk, 1) * 40.8%) 32.5%),
+    hsl(var(--nh, 276.5) calc(var(--nk, 1) * 40.8%) 75.5%)
+  );
   margin: 23px 0 12px;
 }
 .world-facts {
@@ -307,18 +439,27 @@
 }
 .world-facts dt {
   font-size: 10px;
-  color: hsl(var(--nh, 276.5) calc(var(--nk, 1) * 22.5%) 60%);
+  color: light-dark(
+    hsl(var(--nh, 276.5) calc(var(--nk, 1) * 22.5%) 40%),
+    hsl(var(--nh, 276.5) calc(var(--nk, 1) * 22.5%) 60%)
+  );
 }
 .world-facts dd {
   font-size: 11px;
-  color: hsl(var(--ah, 278.5) calc(var(--ak, 1) * 53.4%) 85.7%);
+  color: light-dark(
+    hsl(var(--ah, 278.5) calc(var(--ak, 1) * 53.4%) 29.6%),
+    hsl(var(--ah, 278.5) calc(var(--ak, 1) * 53.4%) 85.7%)
+  );
   margin: 0;
   overflow-wrap: anywhere;
   line-height: 1.6;
 }
 .inspector-source {
   font-size: 8px !important;
-  color: hsl(var(--nh, 275.4) calc(var(--nk, 1) * 15.9%) 48%) !important;
+  color: light-dark(
+    hsl(var(--nh, 275.4) calc(var(--nk, 1) * 15.9%) 44.8%),
+    hsl(var(--nh, 275.4) calc(var(--nk, 1) * 15.9%) 48%)
+  ) !important;
   overflow-wrap: anywhere;
   margin-top: 15px;
 }
@@ -328,11 +469,21 @@
 }
 .inspector-log,
 .inspector-prompt {
-  background: hsl(var(--nh, 253.3) calc(var(--nk, 1) * 27.3%) 6.5%);
-  border: 1px solid hsl(var(--nh, 276) calc(var(--nk, 1) * 28.5%) 24.1%);
+  background: light-dark(
+    hsl(var(--nh, 253.3) calc(var(--nk, 1) * 27.3%) 96.1%),
+    hsl(var(--nh, 253.3) calc(var(--nk, 1) * 27.3%) 6.5%)
+  );
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 276) calc(var(--nk, 1) * 28.5%) 83.9%),
+      hsl(var(--nh, 276) calc(var(--nk, 1) * 28.5%) 24.1%)
+    );
   border-radius: 5px;
   padding: 12px;
-  color: hsl(var(--nh, 273.3) calc(var(--nk, 1) * 31.5%) 72%);
+  color: light-dark(
+    hsl(var(--nh, 273.3) calc(var(--nk, 1) * 31.5%) 35.2%),
+    hsl(var(--nh, 273.3) calc(var(--nk, 1) * 31.5%) 72%)
+  );
   font-size: 10px;
   line-height: 1.8;
   max-height: 260px;
@@ -344,20 +495,33 @@
 }
 .dependency-link {
   display: flex;
-  background: hsl(var(--nh, 272.5) calc(var(--nk, 1) * 27.9%) 16.9%);
-  border: 1px solid hsl(var(--nh, 280) calc(var(--nk, 1) * 24.4%) 26.5%);
+  background: light-dark(
+    hsl(var(--nh, 272.5) calc(var(--nk, 1) * 27.9%) 89.9%),
+    hsl(var(--nh, 272.5) calc(var(--nk, 1) * 27.9%) 16.9%)
+  );
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 280) calc(var(--nk, 1) * 24.4%) 81.5%),
+      hsl(var(--nh, 280) calc(var(--nk, 1) * 24.4%) 26.5%)
+    );
   padding: 9px 10px;
   border-radius: 5px;
   justify-content: space-between;
   width: 100%;
   margin: 8px 0;
-  color: hsl(var(--nh, 276.8) calc(var(--nk, 1) * 38.6%) 77.6%);
+  color: light-dark(
+    hsl(var(--nh, 276.8) calc(var(--nk, 1) * 38.6%) 30.4%),
+    hsl(var(--nh, 276.8) calc(var(--nk, 1) * 38.6%) 77.6%)
+  );
   font-size: 10px;
   text-align: left;
   line-height: 1.6;
 }
 .dependency-link:hover {
-  background: hsl(var(--nh, 276) calc(var(--nk, 1) * 27.3%) 21.6%);
+  background: light-dark(
+    hsl(var(--nh, 276) calc(var(--nk, 1) * 27.3%) 86.4%),
+    hsl(var(--nh, 276) calc(var(--nk, 1) * 27.3%) 21.6%)
+  );
 }
 .inspector-board {
   margin-top: 20px;
@@ -367,13 +531,20 @@
 }
 .board-item {
   margin: 8px 0;
-  border: 1px solid hsl(var(--nh, 277.1) calc(var(--nk, 1) * 28.3%) 23.5%);
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 277.1) calc(var(--nk, 1) * 28.3%) 84.5%),
+      hsl(var(--nh, 277.1) calc(var(--nk, 1) * 28.3%) 23.5%)
+    );
   border-radius: 6px;
-  background: hsl(var(--nh, 271.4) calc(var(--nk, 1) * 29.6%) 13.9%);
+  background: light-dark(
+    hsl(var(--nh, 271.4) calc(var(--nk, 1) * 29.6%) 91.7%),
+    hsl(var(--nh, 271.4) calc(var(--nk, 1) * 29.6%) 13.9%)
+  );
 }
 .board-item.owner {
-  border-color: #8a6b3c;
-  box-shadow: inset 3px 0 0 #efbc72;
+  border-color: light-dark(#e1d2ba, #8a6b3c);
+  box-shadow: inset 3px 0 0 light-dark(#d38718, #efbc72);
 }
 .board-item-status {
   display: flex;
@@ -381,14 +552,14 @@
   gap: 6px;
 }
 .badge.owner-turn {
-  background: #3d2c23;
-  color: #f3cf8f;
-  border: 1px solid #8a6b3c;
+  background: light-dark(#eee5e1, #3d2c23);
+  color: light-dark(#80570e, #f3cf8f);
+  border: 1px solid light-dark(#e1d2ba, #8a6b3c);
 }
 .board-owner {
-  border: 1px solid #8a6b3c;
+  border: 1px solid light-dark(#e1d2ba, #8a6b3c);
   border-radius: 8px;
-  background: hsl(30 35% 12%);
+  background: light-dark(hsl(38 70% 94%), hsl(30 35% 12%));
   padding: 10px 12px;
   margin: 0 0 14px;
 }
@@ -396,7 +567,7 @@
 .inspector-scroll .board-owner h4 {
   margin: 0 0 6px;
   font-size: 13px;
-  color: #f3cf8f;
+  color: light-dark(#80570e, #f3cf8f);
 }
 .board-owner ul {
   list-style: none;
@@ -412,12 +583,15 @@
   line-height: 1.5;
 }
 .board-owner li strong {
-  color: hsl(var(--nh, 278.7) calc(var(--nk, 1) * 52.5%) 88.4%);
+  color: light-dark(
+    hsl(var(--nh, 278.7) calc(var(--nk, 1) * 52.5%) 19.6%),
+    hsl(var(--nh, 278.7) calc(var(--nk, 1) * 52.5%) 88.4%)
+  );
   font-weight: 600;
 }
 .board-owner li span,
 .inspector-scroll .board-owner p {
-  color: #dcc39a;
+  color: light-dark(#775929, #dcc39a);
   margin: 0;
 }
 .board-stages {
@@ -436,25 +610,28 @@
 .board-stage-progress small {
   margin-left: 6px;
   font-size: 9px;
-  color: hsl(var(--nh, 277.6) calc(var(--nk, 1) * 24.2%) 58.6%);
+  color: light-dark(
+    hsl(var(--nh, 277.6) calc(var(--nk, 1) * 24.2%) 40.6%),
+    hsl(var(--nh, 277.6) calc(var(--nk, 1) * 24.2%) 58.6%)
+  );
 }
 .stage-pip {
   width: 18px;
   height: 5px;
   border-radius: 1px;
-  background: #6f6585;
+  background: light-dark(#c2bdcd, #6f6585);
 }
 .stage-pip.active {
-  background: #73e1b0;
+  background: light-dark(#2ac27e, #73e1b0);
 }
 .stage-pip.waiting {
-  background: #efbc72;
+  background: light-dark(#d38718, #efbc72);
 }
 .stage-pip.done {
-  background: #87daa4;
+  background: light-dark(#37b463, #87daa4);
 }
 .stage-pip.attention {
-  background: #f18a9d;
+  background: light-dark(#d0193b, #f18a9d);
 }
 .board-stages ol {
   list-style: none;
@@ -469,7 +646,10 @@
   align-items: center;
   gap: 8px;
   font-size: 11px;
-  color: hsl(var(--nh, 275.1) calc(var(--nk, 1) * 27.5%) 70.8%);
+  color: light-dark(
+    hsl(var(--nh, 275.1) calc(var(--nk, 1) * 27.5%) 35.7%),
+    hsl(var(--nh, 275.1) calc(var(--nk, 1) * 27.5%) 70.8%)
+  );
   line-height: 1.4;
 }
 .stage-number {
@@ -479,24 +659,31 @@
   height: 18px;
   border-radius: 4px;
   font-size: 9px;
-  background: hsl(var(--nh, 265.7) calc(var(--nk, 1) * 16.7%) 20%);
-  border: 1px solid hsl(var(--nh, 271) calc(var(--nk, 1) * 22.8%) 30%);
+  background: light-dark(
+    hsl(var(--nh, 265.7) calc(var(--nk, 1) * 16.7%) 88%),
+    hsl(var(--nh, 265.7) calc(var(--nk, 1) * 16.7%) 20%)
+  );
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 271) calc(var(--nk, 1) * 22.8%) 78%),
+      hsl(var(--nh, 271) calc(var(--nk, 1) * 22.8%) 30%)
+    );
 }
 .board-stage.done .stage-number {
-  border-color: #4f8a66;
-  color: #87daa4;
+  border-color: light-dark(#bad7c5, #4f8a66);
+  color: light-dark(#226d3c, #87daa4);
 }
 .board-stage.active .stage-number {
-  border-color: #3f8f6e;
-  color: #73e1b0;
+  border-color: light-dark(#b7dfcf, #3f8f6e);
+  color: light-dark(#176d47, #73e1b0);
 }
 .board-stage.waiting .stage-number {
-  border-color: #8a6b3c;
-  color: #efbc72;
+  border-color: light-dark(#e1d2ba, #8a6b3c);
+  color: light-dark(#85550f, #efbc72);
 }
 .board-stage.attention .stage-number {
-  border-color: #8a4757;
-  color: #f18a9d;
+  border-color: light-dark(#dbbac2, #8a4757);
+  color: light-dark(#95122a, #f18a9d);
 }
 .stage-name {
   min-width: 0;
@@ -512,17 +699,17 @@
   white-space: nowrap;
 }
 .board-stage.done .stage-status {
-  color: #87daa4;
+  color: light-dark(#226d3c, #87daa4);
 }
 .board-stage.active .stage-status {
-  color: #73e1b0;
+  color: light-dark(#176d47, #73e1b0);
 }
 .board-stage.waiting .stage-status {
-  color: #efbc72;
+  color: light-dark(#85550f, #efbc72);
   font-weight: 600;
 }
 .board-stage.attention .stage-status {
-  color: #f18a9d;
+  color: light-dark(#95122a, #f18a9d);
 }
 .inspector-board .board-item > button {
   display: flex;
@@ -534,28 +721,41 @@
   border: 0;
   margin: 0;
   border-radius: 6px;
-  color: hsl(var(--ah, 277.8) calc(var(--ak, 1) * 51.1%) 82.4%);
+  color: light-dark(
+    hsl(var(--ah, 277.8) calc(var(--ak, 1) * 51.1%) 31.1%),
+    hsl(var(--ah, 277.8) calc(var(--ak, 1) * 51.1%) 82.4%)
+  );
   text-align: left;
   gap: 8px;
 }
 .inspector-board small {
-  color: hsl(var(--nh, 277.6) calc(var(--nk, 1) * 24.2%) 58.6%);
+  color: light-dark(
+    hsl(var(--nh, 277.6) calc(var(--nk, 1) * 24.2%) 40.6%),
+    hsl(var(--nh, 277.6) calc(var(--nk, 1) * 24.2%) 58.6%)
+  );
   font-size: 9px;
 }
 .station-model {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 7px;
-  border: 1px solid hsl(var(--nh, 274.8) calc(var(--nk, 1) * 25.6%) 23.7%);
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 274.8) calc(var(--nk, 1) * 25.6%) 84.3%),
+      hsl(var(--nh, 274.8) calc(var(--nk, 1) * 25.6%) 23.7%)
+    );
   padding: 12px;
   border-radius: 5px;
   margin: 9px 0;
   font-size: 10px;
-  color: hsl(var(--nh, 277.2) calc(var(--nk, 1) * 40.3%) 75.7%);
+  color: light-dark(
+    hsl(var(--nh, 277.2) calc(var(--nk, 1) * 40.3%) 32.3%),
+    hsl(var(--nh, 277.2) calc(var(--nk, 1) * 40.3%) 75.7%)
+  );
 }
 .station-model small {
   grid-column: 1/-1;
-  color: #8fa899;
+  color: light-dark(#4c6255, #8fa899);
 }
 .changed-file {
   display: flex;
@@ -564,7 +764,10 @@
   align-items: center;
 }
 .changed-file code {
-  color: hsl(var(--nh, 278.3) calc(var(--nk, 1) * 31.5%) 70.8%);
+  color: light-dark(
+    hsl(var(--nh, 278.3) calc(var(--nk, 1) * 31.5%) 35.7%),
+    hsl(var(--nh, 278.3) calc(var(--nk, 1) * 31.5%) 70.8%)
+  );
   overflow-wrap: anywhere;
 }
 .world-snow {
@@ -647,7 +850,10 @@
 .director-content form > label {
   display: block;
   font-size: 11px;
-  color: hsl(var(--nh, 272.9) calc(var(--nk, 1) * 35.6%) 76.9%);
+  color: light-dark(
+    hsl(var(--nh, 272.9) calc(var(--nk, 1) * 35.6%) 31.1%),
+    hsl(var(--nh, 272.9) calc(var(--nk, 1) * 35.6%) 76.9%)
+  );
   margin-bottom: 8px;
 }
 .director-input {
@@ -659,8 +865,15 @@
   min-width: 0;
   resize: vertical;
   line-height: 1.6;
-  background: hsl(var(--nh, 257.1) calc(var(--nk, 1) * 30.4%) 9%);
-  border: 1px solid hsl(var(--nh, 276.9) calc(var(--nk, 1) * 23.4%) 32.7%);
+  background: light-dark(
+    hsl(var(--nh, 257.1) calc(var(--nk, 1) * 30.4%) 94.6%),
+    hsl(var(--nh, 257.1) calc(var(--nk, 1) * 30.4%) 9%)
+  );
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 276.9) calc(var(--nk, 1) * 23.4%) 75.3%),
+      hsl(var(--nh, 276.9) calc(var(--nk, 1) * 23.4%) 32.7%)
+    );
   border-radius: 6px;
   padding: 11px;
   font-size: 12px;
@@ -670,7 +883,11 @@
 }
 .plan-editor {
   margin-top: 18px;
-  border-top: 1px solid hsl(var(--nh, 280.6) calc(var(--nk, 1) * 23%) 26.5%);
+  border-top: 1px solid
+    light-dark(
+      hsl(var(--nh, 280.6) calc(var(--nk, 1) * 23%) 81.5%),
+      hsl(var(--nh, 280.6) calc(var(--nk, 1) * 23%) 26.5%)
+    );
   padding-top: 18px;
 }
 .plan-editor-title {
@@ -686,18 +903,31 @@
   gap: 12px;
   margin: 15px 0;
   padding: 13px;
-  border: 1px solid hsl(var(--nh, 280) calc(var(--nk, 1) * 26.9%) 26.3%);
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 280) calc(var(--nk, 1) * 26.9%) 81.7%),
+      hsl(var(--nh, 280) calc(var(--nk, 1) * 26.9%) 26.3%)
+    );
   border-radius: 7px;
-  background: hsl(var(--nh, 274.7) calc(var(--nk, 1) * 30.2%) 12.4%);
+  background: light-dark(
+    hsl(var(--nh, 274.7) calc(var(--nk, 1) * 30.2%) 92.6%),
+    hsl(var(--nh, 274.7) calc(var(--nk, 1) * 30.2%) 12.4%)
+  );
 }
 .plan-number {
   width: 24px;
   height: 24px;
   display: grid;
   place-items: center;
-  background: hsl(var(--nh, 270.6) calc(var(--nk, 1) * 27.7%) 34.7%);
+  background: light-dark(
+    hsl(var(--nh, 270.6) calc(var(--nk, 1) * 27.7%) 73.3%),
+    hsl(var(--nh, 270.6) calc(var(--nk, 1) * 27.7%) 34.7%)
+  );
   border-radius: 5px;
-  color: hsl(var(--nh, 272.3) calc(var(--nk, 1) * 100%) 89.8%);
+  color: light-dark(
+    hsl(var(--nh, 272.3) calc(var(--nk, 1) * 100%) 18.2%),
+    hsl(var(--nh, 272.3) calc(var(--nk, 1) * 100%) 89.8%)
+  );
   font-size: 11px;
   flex-shrink: 0;
 }
@@ -710,13 +940,23 @@
   flex-direction: column;
   gap: 6px;
   font-size: 10px;
-  color: hsl(var(--nh, 275.5) calc(var(--nk, 1) * 28.7%) 66.5%);
+  color: light-dark(
+    hsl(var(--nh, 275.5) calc(var(--nk, 1) * 28.7%) 37.4%),
+    hsl(var(--nh, 275.5) calc(var(--nk, 1) * 28.7%) 66.5%)
+  );
   margin-bottom: 10px;
 }
 .plan-item input,
 .plan-item textarea {
-  background: hsl(var(--nh, 263.1) calc(var(--nk, 1) * 28.9%) 8.8%);
-  border: 1px solid hsl(var(--nh, 281.4) calc(var(--nk, 1) * 28.8%) 28.6%);
+  background: light-dark(
+    hsl(var(--nh, 263.1) calc(var(--nk, 1) * 28.9%) 94.7%),
+    hsl(var(--nh, 263.1) calc(var(--nk, 1) * 28.9%) 8.8%)
+  );
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 281.4) calc(var(--nk, 1) * 28.8%) 79.4%),
+      hsl(var(--nh, 281.4) calc(var(--nk, 1) * 28.8%) 28.6%)
+    );
   padding: 8px;
   border-radius: 5px;
   font-size: 11px;
@@ -733,7 +973,10 @@
 }
 .plan-item p {
   font-size: 10px;
-  color: hsl(var(--nh, 275.5) calc(var(--nk, 1) * 27.4%) 64.9%);
+  color: light-dark(
+    hsl(var(--nh, 275.5) calc(var(--nk, 1) * 27.4%) 38%),
+    hsl(var(--nh, 275.5) calc(var(--nk, 1) * 27.4%) 64.9%)
+  );
 }
 .plan-consents {
   display: grid;
@@ -745,10 +988,16 @@
   align-items: center;
   gap: 8px;
   font-size: 11px;
-  color: hsl(var(--nh, 276) calc(var(--nk, 1) * 35.7%) 72.5%);
+  color: light-dark(
+    hsl(var(--nh, 276) calc(var(--nk, 1) * 35.7%) 35%),
+    hsl(var(--nh, 276) calc(var(--nk, 1) * 35.7%) 72.5%)
+  );
 }
 .plan-consents input {
-  accent-color: hsl(var(--ah, 269.1) calc(var(--ak, 1) * 61.5%) 68.4%);
+  accent-color: light-dark(
+    hsl(var(--ah, 269.1) calc(var(--ak, 1) * 61.5%) 37.1%),
+    hsl(var(--ah, 269.1) calc(var(--ak, 1) * 61.5%) 68.4%)
+  );
 }
 .plan-buttons {
   display: flex;
@@ -761,7 +1010,11 @@
 }
 .saved-plans article {
   padding: 13px 0;
-  border-top: 1px solid hsl(var(--nh, 276) calc(var(--nk, 1) * 26.3%) 22.4%);
+  border-top: 1px solid
+    light-dark(
+      hsl(var(--nh, 276) calc(var(--nk, 1) * 26.3%) 85.6%),
+      hsl(var(--nh, 276) calc(var(--nk, 1) * 26.3%) 22.4%)
+    );
 }
 .saved-plans article > div:first-child {
   display: flex;
@@ -773,7 +1026,10 @@
 .saved-plans strong {
   font-size: 11px;
   font-weight: 500;
-  color: hsl(var(--nh, 274.7) calc(var(--nk, 1) * 39.8%) 77.8%);
+  color: light-dark(
+    hsl(var(--nh, 274.7) calc(var(--nk, 1) * 39.8%) 30.2%),
+    hsl(var(--nh, 274.7) calc(var(--nk, 1) * 39.8%) 77.8%)
+  );
 }
 .plan-task-links {
   display: grid;
@@ -793,17 +1049,27 @@
   gap: 15px;
   align-items: center;
   padding: 13px 0;
-  border-bottom: 1px solid hsl(var(--nh, 278) calc(var(--nk, 1) * 25.9%) 22.7%);
+  border-bottom: 1px solid
+    light-dark(
+      hsl(var(--nh, 278) calc(var(--nk, 1) * 25.9%) 85.3%),
+      hsl(var(--nh, 278) calc(var(--nk, 1) * 25.9%) 22.7%)
+    );
 }
 .dev-model-row strong {
   font-size: 12px;
-  color: hsl(var(--ah, 278.5) calc(var(--ak, 1) * 50.6%) 84.9%);
+  color: light-dark(
+    hsl(var(--ah, 278.5) calc(var(--ak, 1) * 50.6%) 30%),
+    hsl(var(--ah, 278.5) calc(var(--ak, 1) * 50.6%) 84.9%)
+  );
 }
 .dev-model-row small {
   display: block;
   font-size: 9px;
   line-height: 1.8;
-  color: hsl(var(--nh, 276.7) calc(var(--nk, 1) * 23.9%) 59.8%);
+  color: light-dark(
+    hsl(var(--nh, 276.7) calc(var(--nk, 1) * 23.9%) 40.1%),
+    hsl(var(--nh, 276.7) calc(var(--nk, 1) * 23.9%) 59.8%)
+  );
   margin-top: 3px;
 }
 .dev-model-row select {
@@ -811,51 +1077,80 @@
   font-size: 10px;
 }
 .capability-note {
-  background: hsl(var(--nh, 271.6) calc(var(--nk, 1) * 22.9%) 16.3%);
-  border: 1px solid hsl(var(--nh, 282.6) calc(var(--nk, 1) * 24.4%) 24.9%);
+  background: light-dark(
+    hsl(var(--nh, 271.6) calc(var(--nk, 1) * 22.9%) 90.2%),
+    hsl(var(--nh, 271.6) calc(var(--nk, 1) * 22.9%) 16.3%)
+  );
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 282.6) calc(var(--nk, 1) * 24.4%) 83.1%),
+      hsl(var(--nh, 282.6) calc(var(--nk, 1) * 24.4%) 24.9%)
+    );
   border-radius: 6px;
   padding: 11px;
   font-size: 10px !important;
   line-height: 1.8;
-  color: hsl(var(--nh, 276.5) calc(var(--nk, 1) * 24.5%) 63.1%) !important;
+  color: light-dark(
+    hsl(var(--nh, 276.5) calc(var(--nk, 1) * 24.5%) 38.8%),
+    hsl(var(--nh, 276.5) calc(var(--nk, 1) * 24.5%) 63.1%)
+  ) !important;
 }
 .diff-review {
   margin-top: 20px;
 }
 .diff-review details {
-  border: 1px solid hsl(var(--nh, 278.7) calc(var(--nk, 1) * 24.4%) 24.9%);
+  border: 1px solid
+    light-dark(
+      hsl(var(--nh, 278.7) calc(var(--nk, 1) * 24.4%) 83.1%),
+      hsl(var(--nh, 278.7) calc(var(--nk, 1) * 24.4%) 24.9%)
+    );
   padding: 10px;
   border-radius: 6px;
   margin: 10px 0;
 }
 .diff-review summary {
   font-size: 11px;
-  color: hsl(var(--nh, 278.2) calc(var(--nk, 1) * 39.3%) 78%);
+  color: light-dark(
+    hsl(var(--nh, 278.2) calc(var(--nk, 1) * 39.3%) 30%),
+    hsl(var(--nh, 278.2) calc(var(--nk, 1) * 39.3%) 78%)
+  );
   cursor: pointer;
 }
 .diff-review pre {
-  background: hsl(var(--nh, 257.1) calc(var(--nk, 1) * 24.1%) 5.7%);
+  background: light-dark(
+    hsl(var(--nh, 257.1) calc(var(--nk, 1) * 24.1%) 96.6%),
+    hsl(var(--nh, 257.1) calc(var(--nk, 1) * 24.1%) 5.7%)
+  );
   padding: 12px;
   border-radius: 5px;
   font-size: 10px;
   line-height: 1.7;
   max-height: 400px;
   overflow: auto;
-  color: hsl(var(--nh, 276.3) calc(var(--nk, 1) * 33.3%) 74.7%);
+  color: light-dark(
+    hsl(var(--nh, 276.3) calc(var(--nk, 1) * 33.3%) 33.3%),
+    hsl(var(--nh, 276.3) calc(var(--nk, 1) * 33.3%) 74.7%)
+  );
 }
 .badge.connecting {
-  color: #b0cef8;
-  background: #24364c;
-  border-color: #405b79;
+  color: light-dark(#0c3e85, #b0cef8);
+  background: light-dark(#d9e2ed, #24364c);
+  border-color: light-dark(#c3d0df, #405b79);
 }
 .badge.waiting_dependency {
-  color: #e1bc82;
-  background: #3c3023;
-  border-color: #655032;
+  color: light-dark(#7d581e, #e1bc82);
+  background: light-dark(#eee8e1, #3c3023);
+  border-color: light-dark(#e6dccd, #655032);
 }
 .badge.draft {
-  background: hsl(var(--nh, 265.7) calc(var(--nk, 1) * 16.7%) 16.5%);
-  color: hsl(var(--nh, 273) calc(var(--nk, 1) * 27%) 71%);
+  background: light-dark(
+    hsl(var(--nh, 265.7) calc(var(--nk, 1) * 16.7%) 90.1%),
+    hsl(var(--nh, 265.7) calc(var(--nk, 1) * 16.7%) 16.5%)
+  );
+  color: light-dark(
+    hsl(var(--nh, 273) calc(var(--nk, 1) * 27%) 35.6%),
+    hsl(var(--nh, 273) calc(var(--nk, 1) * 27%) 71%)
+  );
 }
 @media (max-width: 1100px) {
   .world-overview {
@@ -1040,7 +1335,10 @@
   align-items: center;
   gap: 10px;
   margin: 12px 0;
-  color: hsl(var(--nh, 272.2) calc(var(--nk, 1) * 29.5%) 72.7%);
+  color: light-dark(
+    hsl(var(--nh, 272.2) calc(var(--nk, 1) * 29.5%) 34.9%),
+    hsl(var(--nh, 272.2) calc(var(--nk, 1) * 29.5%) 72.7%)
+  );
   font-size: 11px;
 }
 .world-inspector .compact-details .world-facts {
@@ -1058,8 +1356,8 @@
 }
 .world-agent-remove:hover rect,
 .world-agent-remove:focus rect {
-  fill: #793e5b !important;
-  stroke: #ffe0ec !important;
+  fill: light-dark(#e0c3d1, #793e5b) !important;
+  stroke: light-dark(#ce115a, #ffe0ec) !important;
 }
 .world-agent-remove:focus {
   outline: none;
@@ -1073,7 +1371,10 @@
 .world-help summary {
   cursor: pointer;
   width: fit-content;
-  color: hsl(var(--nh, 268.4) calc(var(--nk, 1) * 37.3%) 80%);
+  color: light-dark(
+    hsl(var(--nh, 268.4) calc(var(--nk, 1) * 37.3%) 28%),
+    hsl(var(--nh, 268.4) calc(var(--nk, 1) * 37.3%) 80%)
+  );
 }
 .world-help p {
   max-width: 72ch;
@@ -1087,12 +1388,18 @@
 }
 .world-board-filters [aria-pressed="true"],
 .world-roster [aria-pressed="true"] {
-  background: hsl(var(--nh, 265.2) calc(var(--nk, 1) * 27%) 22.5%);
-  border-color: hsl(var(--nh, 271.5) calc(var(--nk, 1) * 29.2%) 59%);
+  background: light-dark(
+    hsl(var(--nh, 265.2) calc(var(--nk, 1) * 27%) 85.5%),
+    hsl(var(--nh, 265.2) calc(var(--nk, 1) * 27%) 22.5%)
+  );
+  border-color: light-dark(
+    hsl(var(--nh, 271.5) calc(var(--nk, 1) * 29.2%) 49%),
+    hsl(var(--nh, 271.5) calc(var(--nk, 1) * 29.2%) 59%)
+  );
 }
 .world-room-controls .world-review-shortcut {
-  color: #eac98b;
-  border-color: #776044;
+  color: light-dark(#7d5917, #eac98b);
+  border-color: light-dark(#ddd2c4, #776044);
 }
 
 .world-map-jumps {

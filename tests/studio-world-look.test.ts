@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import {
   agentKind,
   agentLook,
   officeLayout,
+  roomLooks,
 } from "../apps/web/src/studio-world-look.js";
 import { themed } from "../apps/web/src/studio-world-paint.js";
 import { epicStages, ownerWaits } from "../apps/web/src/studio-world-board.js";
@@ -76,10 +78,67 @@ it("keeps same-category library agents visually distinct and stable", () => {
 });
 
 it("themes art colours while reproducing the original hex without a theme", () => {
+  // light-dark(day, night): the dark themes get the night value unchanged.
   expect(themed("#211b30")).toBe(
-    "hsl(var(--nh, 257.1) calc(var(--nk, 1) * 28%) 14.7%)",
+    "light-dark(hsl(var(--nh, 257.1) 28% 30.9%), hsl(var(--nh, 257.1) calc(var(--nk, 1) * 28%) 14.7%))",
   );
-  expect(themed("#8a69a6", true)).toMatch(/^hsl\(var\(--ah, /);
+  expect(themed("#8a69a6", true)).toMatch(/^light-dark\(hsl\(var\(--ah, /);
+  expect(themed("#25294c", false, "#a9dcf6")).toMatch(
+    /^light-dark\(#a9dcf6, hsl\(/,
+  );
+});
+
+it("dresses same-kind agents in one room differently, stably", () => {
+  const room = Array.from({ length: 6 }, (_, i) => ({
+    id: `agent_dev_${(i * 7919) % 97}`,
+    name: "Developer",
+    discipline: "engineering",
+    baseRole: "dev_gameplay",
+  }));
+  const looks = roomLooks(room);
+  const all = [...looks.values()];
+  expect(all.every((l) => l.kind === "engineering")).toBe(true);
+  // Outfit colour and trousers alone tell every pair apart.
+  expect(new Set(all.map((l) => l.accent)).size).toBe(room.length);
+  expect(new Set(all.map((l) => `${l.accent}|${l.pants}`)).size).toBe(
+    room.length,
+  );
+  // Same result whatever order the room lists them in.
+  const again = roomLooks([...room].reverse());
+  for (const a of room) expect(again.get(a.id)).toEqual(looks.get(a.id));
+  // A kind that appears once keeps its own id-based look.
+  const solo = { id: "agent_qa", name: "QA Tester", baseRole: "dev_gameplay" };
+  expect(roomLooks([solo, ...room]).get("agent_qa")).toEqual(agentLook(solo));
+});
+
+it("gives every stylesheet colour a light twin and keeps the dark value", () => {
+  for (const file of ["style.css", "organization.css", "studio-world.css"]) {
+    const css = readFileSync(`apps/web/src/${file}`, "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    // Strip every light-dark(...) pair; no themed or hex colour may remain
+    // outside one, except plain white text and highlights.
+    let rest = "";
+    for (let i = 0; i < css.length; i++) {
+      if (!css.startsWith("light-dark(", i)) {
+        rest += css[i];
+        continue;
+      }
+      let depth = 0;
+      do {
+        if (css[i] === "(") depth++;
+        if (css[i] === ")") depth--;
+        i++;
+      } while (depth > 0 || css[i - 1] !== ")");
+      i--;
+    }
+    expect(rest).not.toMatch(/hsl\(var\(--[na]h/);
+    const hexes = rest.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
+    expect(hexes.filter((h) => !/^#fff(fff)?([0-9a-f]{2})?$/i.test(h))).toEqual(
+      [],
+    );
+  }
 });
 
 const task = (id: string, extra: Partial<Task>) =>

@@ -120,10 +120,13 @@ export function EpicStages({
   epic,
   tasks,
   onTask,
+  onEpic = () => onTask(epic.id),
 }: {
   epic: Task;
   tasks: Task[];
   onTask: (id: string) => void;
+  /** A stage with no subtask yet; defaults to opening the epic itself. */
+  onEpic?: () => void;
 }) {
   const stages = epicStages(epic, tasks);
   if (!stages.length) return null;
@@ -143,18 +146,20 @@ export function EpicStages({
           <li key={stage.index} className={`board-stage ${stage.status}`}>
             <span className="stage-number">{stage.index + 1}</span>
             <span className="stage-name">
-              {stage.task ? (
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => onTask(stage.task!.id)}
-                  title={stage.task.title}
-                >
-                  {stage.name}
-                </button>
-              ) : (
-                stage.name
-              )}
+              {/* A stage without a subtask yet opens the epic, where the
+                  manager's plan and the stage assignment happen. */}
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => (stage.task ? onTask(stage.task.id) : onEpic())}
+                title={
+                  stage.task
+                    ? stage.task.title
+                    : `Not assigned yet: open ${epic.title}`
+                }
+              >
+                {stage.name}
+              </button>
             </span>
             <span className="stage-status">{stageLabels[stage.status]}</span>
           </li>

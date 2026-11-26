@@ -217,6 +217,10 @@ export function recommendSetup({ hardware, models, current }) {
       OPENCODE_MODEL: chosen.name,
       CODING_CONTEXT: String(context),
       CODING_OUTPUT: String(output),
+      // How much memory Zarduk lets loaded local models use at once.
+      LOCAL_MEMORY_BUDGET_GB: String(
+        Math.max(4, Math.floor(budget.bytes / GiB)),
+      ),
       ...defaultTimeouts(budget.kind),
     },
     ollamaEnv: {

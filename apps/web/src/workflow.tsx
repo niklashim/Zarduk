@@ -1,6 +1,7 @@
 import { useDraft } from "./drafts.js";
 import { permissionMode } from "../../../packages/shared/src/permissions.js";
 import { useEffect, useState, useRef } from "react";
+import { studioRequest } from "./director.js";
 import {
   ArrowRight,
   AtSign,
@@ -334,11 +335,7 @@ export function SpecialistPlan({ task }: { task: Task }) {
       {!plan && task.intake.preparationModel && (
         <small>Preparation model: {task.intake.preparationModel}</small>
       )}
-      {task.queueReason && (
-        <p className="subtle" role="status">
-          {task.queueReason}
-        </p>
-      )}
+      <QueueNotice task={task} />
       {plan && (
         <>
           <p>{plan.summary}</p>
@@ -757,6 +754,51 @@ export function CloudTaskControls({
           Propose cloud escalation (approval required)
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Why a task is waiting, with a one-click fix when other loaded models are
+ * using the local memory budget (Zarduk never unloads them on its own).
+ */
+export function QueueNotice({ task }: { task: Task }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  if (!task.queueReason || task.state !== "queued") return null;
+  const memory = task.queueReason.startsWith("Waiting for local model memory");
+  return (
+    <div className="queue-notice" role="status">
+      <p>{task.queueReason}</p>
+      {memory && (
+        <button
+          type="button"
+          className="button small"
+          disabled={busy}
+          data-tip="Ask Ollama to unload every model this task doesn't use. Other apps using those models will load them again when needed."
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const { unloaded } = await studioRequest<{ unloaded: string[] }>(
+                `/tasks/${task.id}/unload-other-models`,
+                { confirm: true },
+              );
+              setNote(
+                unloaded.length
+                  ? `Unloaded ${unloaded.join(", ")}. The task starts shortly.`
+                  : "No other models were loaded.",
+              );
+            } catch (e) {
+              setNote((e as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Unloading…" : "Unload other models"}
+        </button>
+      )}
+      {note && <p className="subtle">{note}</p>}
     </div>
   );
 }

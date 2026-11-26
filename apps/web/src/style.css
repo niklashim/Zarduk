@@ -4800,3 +4800,13 @@ select[aria-label="Project tool access"] {
   display: grid;
   gap: 4px;
 }
+
+.queue-notice {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 8px 0;
+}
+.queue-notice p {
+  margin: 0 0 6px;
+}

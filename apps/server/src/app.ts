@@ -1,5 +1,6 @@
 import { claudeSettings, requestClaudeBrief } from "./claude.js";
 import { taskSummary } from "./task-summary.js";
+import { MEMORY_WAIT, unloadOtherModels } from "./scheduler.js";
 import {
   cancelClaudeLogin,
   claudeLoginState,
@@ -1052,6 +1053,26 @@ export function createApp(store: Store, manager: TaskManager) {
   });
   // Undo a finished task's file changes from its pre-run checkpoint. Refused
   // if a later task changed the same files, so later work is never lost.
+  // Owner-requested: unload the other Ollama models so a task waiting for
+  // local model memory can start (Zarduk never unloads them by itself).
+  app.post("/api/tasks/:id/unload-other-models", async (req, res) => {
+    z.object({ confirm: z.literal(true) })
+      .strict()
+      .parse(req.body);
+    const task = store.task(req.params.id);
+    if (task.state !== "queued" || !task.queueReason?.startsWith(MEMORY_WAIT))
+      fail("This task isn't waiting for local model memory", 409);
+    const unloaded = await unloadOtherModels(task);
+    store.event(
+      task.id,
+      "ollama.unloaded",
+      unloaded.length
+        ? `Owner unloaded ${unloaded.join(", ")} so this task can start.`
+        : "No other models were loaded.",
+    );
+    manager.pump();
+    res.json({ unloaded });
+  });
   app.post("/api/tasks/:id/revert", async (req, res) => {
     z.object({ confirmRevert: z.literal(true) })
       .strict()

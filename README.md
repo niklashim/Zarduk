@@ -387,6 +387,7 @@ Copy [`.env.example`](.env.example) to `.env` to customize the Compose setup.
 | `TASK_TIMEOUT_MS`                       | `600000`                            | Whole-task timeout                             |
 | `MANAGER_TIMEOUT_MS`                    | `240000`                            | One Project Manager or routing generation      |
 | `OLLAMA_PIN_CONTEXT`                    | `true`                              | Run context-pinned variants of local models    |
+| `LOCAL_MEMORY_BUDGET_GB`                | `8`                                 | Memory loaded local models may use at once     |
 
 Tasks, conversations, plans, agents, and instruction revisions persist in the
 `studio-data` volume. `npm run docker:down` stops the stack and preserves those

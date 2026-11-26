@@ -424,7 +424,7 @@ it("waits on model-memory policy without blocking eligible work in another depar
   );
   await expect
     .poll(() => store.task(large.value.id).queueReason || "")
-    .toContain("budget");
+    .toContain("Waiting for local model memory");
   expect(store.task(large.value.id).state).toBe("queued");
   const ready = await request(
     "/org/tasks",

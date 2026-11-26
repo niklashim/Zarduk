@@ -155,20 +155,35 @@ test("Studio submission stays visible through routing, specialist preparation, r
 test("@live a real saved specialist plan is visible in Tasks and World without starting execution", async ({
   page,
   request,
+  studio,
 }) => {
-  // Needs a plan a real model prepared earlier (see dashboard.spec.ts).
+  // The real local manager routes a plan-first request and a specialist
+  // prepares the plan; nothing runs until the owner approves.
   requireLive();
-  const before = await (await request.get("/api/state")).json();
-  const task = before.tasks.find(
-    (t: any) =>
-      t.state === "awaiting_approval" &&
-      t.intake?.plan &&
-      !before.clearedTaskIds.includes(t.id) &&
-      before.organization.instances.some(
-        (a: any) => a.id === t.agentInstanceId && a.enabled && !a.removedAt,
-      ),
-  );
-  test.skip(!task, "Requires a real saved plan awaiting owner review");
+  test.setTimeout(300000);
+  const created = await request.post("/api/studio/requests", {
+    data: {
+      requestId: crypto.randomUUID(),
+      projectId: studio.room.projectId,
+      departmentId: studio.room.id,
+      executionMode: "local",
+      prompt:
+        "Add a short CONTRIBUTING.md that explains how to run the project. Keep it under 20 lines.",
+    },
+  });
+  expect(created.status()).toBeLessThan(300);
+  const { id } = await created.json();
+  let task: any;
+  await expect
+    .poll(
+      async () => {
+        task = await (await request.get(`/api/tasks/${id}`)).json();
+        return task.state === "failed" ? `failed: ${task.error}` : task.state;
+      },
+      { timeout: 280000, intervals: [2000, 3000] },
+    )
+    .toBe("awaiting_approval");
+  expect(task.intake?.plan?.summary).toBeTruthy();
   await page.goto("/");
   await page
     .getByRole("combobox", { name: "Selected department", exact: true })

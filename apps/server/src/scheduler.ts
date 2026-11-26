@@ -7,11 +7,18 @@ import {
   mayChangeWorkspace,
 } from "../../../packages/shared/src/organization.js";
 import { contextVariantName, runtimeModel } from "./context-models.js";
+// Memory local models may use at once. `npm run doctor -- --apply` writes a
+// value sized to this computer; 8 GB is the fallback.
+const budgetGb = Number(process.env.LOCAL_MEMORY_BUDGET_GB);
 export const defaultSchedulerPolicy = {
   concurrency: 1,
-  localMemoryBudgetBytes: 8 * 1024 ** 3,
+  localMemoryBudgetBytes:
+    (Number.isFinite(budgetGb) && budgetGb > 0 ? budgetGb : 8) * 1024 ** 3,
   cloudTaskLimit: 0,
 };
+/** Prefix of the queue reason shown when other loaded models use the budget. */
+export const MEMORY_WAIT = "Waiting for local model memory";
+const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 export function schedulerPolicy(store: Store) {
   return store.setting("scheduler:policy", defaultSchedulerPolicy);
 }
@@ -159,11 +166,20 @@ export async function admission(
   ]);
   const loaded = r.loaded.find((m) => names.has(m.name));
   const candidate = loaded?.size_vram || loaded?.size || model.size;
-  const others = r.loaded
-    .filter((m) => !names.has(m.name))
-    .reduce((n, m) => n + (m.size_vram || m.size || 0), 0);
-  if (candidate && candidate + others > policy.localMemoryBudgetBytes)
-    return `Waiting: Ollama-reported/model-file allocation estimate ${candidate + others} bytes exceeds owner budget ${policy.localMemoryBudgetBytes}. No model was unloaded automatically.`;
+  const otherModels = r.loaded.filter((m) => !names.has(m.name));
+  const others = otherModels.reduce(
+    (n, m) => n + (m.size_vram || m.size || 0),
+    0,
+  );
+  // The limit keeps several models from loading at once. A model that is
+  // bigger than the limit by itself still runs when nothing else is loaded,
+  // otherwise it would wait forever.
+  if (
+    candidate &&
+    others > 0 &&
+    candidate + others > policy.localMemoryBudgetBytes
+  )
+    return `${MEMORY_WAIT}: this task needs about ${gb(candidate + others)} with the models already loaded (${otherModels.map((m) => `${m.name} ${gb(m.size_vram || m.size || 0)}`).join(", ") || "none"}), above the ${gb(policy.localMemoryBudgetBytes)} limit. Unload the other models, or raise the limit in Agents → Global queue & usage. Nothing was unloaded automatically.`;
   if (task.executionTool === "opencode") {
     const capabilities = await modelCapabilities(task.model);
     if (capabilities && !capabilities.includes("tools"))
@@ -181,4 +197,34 @@ export async function admission(
     }
   }
   return null;
+}
+
+/**
+ * Owner-requested: unload every loaded Ollama model this task doesn't use, so
+ * a task waiting for memory can start. Returns the models unloaded.
+ */
+export async function unloadOtherModels(task: Task) {
+  const keep = new Set([
+    task.model,
+    runtimeModel(task.model),
+    contextVariantName(
+      task.model.replace(/:latest$/, ""),
+      config.codingContext,
+    ),
+  ]);
+  const ps = await fetch(config.ollamaUrl + "/api/ps", {
+    signal: AbortSignal.timeout(5000),
+  }).then((r) => r.json());
+  const unloaded: string[] = [];
+  for (const m of (ps.models || []) as { name: string }[]) {
+    if (keep.has(m.name)) continue;
+    await fetch(config.ollamaUrl + "/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: m.name, keep_alive: 0 }),
+      signal: AbortSignal.timeout(30000),
+    });
+    unloaded.push(m.name);
+  }
+  return unloaded;
 }

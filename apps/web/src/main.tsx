@@ -89,6 +89,7 @@ import {
   RoutingPanel,
   AgentRoster,
   CloudTaskControls,
+  QueueNotice,
   SpecialistPlan,
 } from "./workflow.js";
 
@@ -1863,6 +1864,7 @@ function App() {
                     {selected.error && (
                       <p className="error-text">{selected.error}</p>
                     )}
+                    {!selected.intake?.plan && <QueueNotice task={selected} />}
                     {selected.epicId && <TaskComments task={selected} />}
                     <details className="compact-details">
                       <summary>

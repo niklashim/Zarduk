@@ -265,11 +265,22 @@ test("@live real read-only OpenCode instance continues in the background while a
     expect(r.status()).toBe(201);
     const task = await r.json();
     ownedTasks.push(task.id);
+    // A local task may wait in the queue for the shared model (e.g. while
+    // Ollama unloads another one); report why if it never starts.
     await expect
       .poll(
-        async () =>
-          (await (await request.get(`/api/tasks/${task.id}`)).json()).state,
-        { timeout: 25000 },
+        async () => {
+          const t = await (await request.get(`/api/tasks/${task.id}`)).json();
+          // Other models loaded on this machine: use the owner's unload button.
+          if (t.queueReason?.startsWith("Waiting for local model memory"))
+            await request.post(`/api/tasks/${task.id}/unload-other-models`, {
+              data: { confirm: true },
+            });
+          return t.state === "queued" && t.queueReason
+            ? `queued: ${t.queueReason}`
+            : t.state;
+        },
+        { timeout: 90000 },
       )
       .toBe("running");
     await page.goto("/");
@@ -436,14 +447,6 @@ test("@live manager inference animates its exact instance without making a clone
   // Streams a real chat reply from the Project Manager's model.
   requireLive();
   test.setTimeout(60000);
-  const selectedManager = await (await request.get("/api/opencode")).json();
-  test.skip(
-    selectedManager.backend === "opencode-v2" &&
-      selectedManager.managerModel !== "local" &&
-      !selectedManager.managerLocalFallback &&
-      selectedManager.managerCooldown?.until > Date.now(),
-    "Free manager is rate limited; no provider substitution",
-  );
   const result = await request.post("/api/org/instances/studio_manager/clone", {
     data: { name: `Manager observer ${Date.now()}` },
   });
@@ -456,13 +459,9 @@ test("@live manager inference animates its exact instance without making a clone
       .getByRole("button", { name: "Studio World", exact: true })
       .click();
     await expect(page.locator(`[data-dev="${clone.id}"]`)).toBeVisible();
-    const backend = await (await request.get("/api/opencode")).json();
-    const localManager =
-      backend.managerModel === "local" ||
-      (backend.managerLocalFallback &&
-        backend.managerCooldown?.until > Date.now());
-    const managerStation =
-      backend.backend === "opencode-v2" && !localManager ? "1146" : "946";
+    // Local mode, as the header sends it: the manager answers with the local
+    // Ollama model and walks to the Ollama station (no hosted quota involved).
+    const managerStation = "946";
     // A local model can answer in a few seconds, so watch from before the
     // request and record whether the manager walked to the station at all.
     const reachedStation = page.waitForFunction(
@@ -477,6 +476,7 @@ test("@live manager inference animates its exact instance without making a clone
       data: {
         projectId: "workspace",
         departmentId: "studio",
+        executionMode: "local",
         content:
           "Explain a safe workspace review workflow in three short paragraphs. Analysis only; no tools or edits.",
       },

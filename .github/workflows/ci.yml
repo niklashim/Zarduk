@@ -48,3 +48,25 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build Studio, worker and test images
         run: docker compose --profile test build
+
+  e2e:
+    name: Browser tests (Docker, no live models)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Builds a throwaway Compose stack (own project, port and volumes), runs
+      # Playwright in the e2e container and removes everything afterwards.
+      # There is no Ollama or provider account here: tests tagged @live skip.
+      - name: Playwright suite
+        run: npm run test:e2e:isolated
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: test-results/
+          retention-days: 7

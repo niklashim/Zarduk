@@ -23,7 +23,7 @@ FROM node:24-bookworm-slim AS codex-bridge
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates tini bubblewrap && rm -rf /var/lib/apt/lists/*
 RUN npm install --global @openai/codex@0.169.0 && npm cache clean --force
 WORKDIR /app
-COPY scripts/host-bridge.mjs scripts/codex-executor.mjs scripts/codex-status.mjs ./scripts/
+COPY scripts/host-bridge.mjs scripts/host-folders.mjs scripts/codex-executor.mjs scripts/codex-status.mjs ./scripts/
 RUN mkdir -p /state /home/node/.codex && chown node:node /state /home/node/.codex
 USER node
 ENTRYPOINT ["/usr/bin/tini", "-g", "--"]

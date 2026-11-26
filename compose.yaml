@@ -16,7 +16,7 @@ services:
       PROJECTS_ROOT: /projects-root
       PROJECTS_SOURCE: ${PROJECTS_ROOT:-..}
       EXECUTION_BACKEND: opencode-v2
-      HOST_BRIDGE_URL: http://host.docker.internal:4314
+      HOST_BRIDGE_URL: http://host.docker.internal:${BRIDGE_PORT:-4314}
       WORKER_TOKEN_DIR: /worker-auth
       HOST_BRIDGE_TOKEN_FILE: /bridge/token
       HOST: 0.0.0.0

@@ -12,9 +12,14 @@ The browser suite submits tasks and changes settings, so never point it at the S
 npm run test:e2e:isolated                                   # whole suite
 npm run test:e2e:isolated -- tests/e2e/studio-create.spec.ts  # one file
 npm run test:e2e:isolated -- --keep                         # leave the stack up to inspect
+E2E_LIVE=1 npm run test:e2e:isolated                        # also run the @live tests
 ```
 
-It builds and starts a throwaway stack with its own Compose project, port, workspace and volumes, runs the suite, then removes everything. Your running Studio and its data are untouched.
+It builds and starts a throwaway stack with its own Compose project, port, workspace and volumes, runs the suite, then removes everything. Your running Studio and its data are untouched. CI runs the same command (the `e2e` job in `.github/workflows/ci.yml`).
+
+The suite passes on a fresh install. Each spec creates the studios, agents and tasks it needs through the HTTP API and removes them afterwards (see the `cleanup` and `studio` fixtures in `tests/e2e/support/fixtures.ts`); never rely on seeded IDs or data left by another test. UI states that need a connected provider or an unusual task (a failed run, an epic awaiting sign-off, a revertable change) are mocked with `page.route`.
+
+Tests that need a real model, a connected provider account or GitHub have `@live` in their title and skip unless `E2E_LIVE=1` is set; they expect Ollama on the host with the configured model. Select them with `--grep @live`. One test is marked `test.fail()` for a known app bug (profile swaps); remove the marker once it is fixed.
 
 To do the same by hand, use a separate checkout, a disposable project library, and a separate Compose project. From the disposable checkout on a Docker Desktop host:
 
@@ -26,7 +31,7 @@ docker compose --profile test run --build --rm e2e
 npm run docker:down
 ```
 
-The test container reaches Studio on its internal port. Several scenarios assume installed Ollama models, authenticated connectors, or seeded project history. Use the fixture-backed unit suite for checks that run without provider accounts.
+The test container reaches Studio on its internal port. The project-folder test opens `sample-project/app` below `PROJECTS_ROOT` (the isolated runner creates it); elsewhere create that folder or set `E2E_PROJECT_FOLDER` to another relative path.
 
 ## Optional Codex CLI bridge
 

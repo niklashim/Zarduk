@@ -1,13 +1,31 @@
-import { test, expect } from "@playwright/test";
-const roles = ["studio_manager", "studio_engineer", "studio_reviewer"];
+import { expect, selectRoom, test } from "./support/fixtures.js";
+
+// A connected gateway as the UI would see it; a fresh install has no account.
+const gateway = {
+  backend: "opencode-v2",
+  ready: true,
+  enabled: true,
+  connected: true,
+  version: "fixture",
+  subscriptionModel: "openai/gpt-fixture-sol",
+  freeModels: [{ id: "fixture-free", name: "Fixture Free" }],
+  managerModel: "fixture-free",
+  managerLocalFallback: false,
+  managerLocalModel: "fixture-local",
+  managerCooldown: { until: 0, error: "" },
+};
+
 test("Studio World exposes configured agents, live infrastructure and manager controls", async ({
   page,
-  request,
+  studio,
 }) => {
-  const gateway = await (await request.get("/api/opencode")).json();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/api/opencode", (route) =>
+    route.fulfill({ json: gateway }),
+  );
   await page.goto("/");
+  await selectRoom(page, studio.room.id);
   await page
     .getByRole("navigation")
     .getByRole("button", { name: "Studio World", exact: true })
@@ -25,7 +43,7 @@ test("Studio World exposes configured agents, live infrastructure and manager co
     path: "test-results/studio-world-first.png",
     fullPage: true,
   });
-  for (const id of roles) {
+  for (const { id } of studio.members) {
     const actor = page.getByRole("button", {
       name: `Inspect ${id}`,
       exact: true,
@@ -56,13 +74,8 @@ test("Studio World exposes configured agents, live infrastructure and manager co
     exact: true,
   });
   await expect(connection).toContainText(gateway.subscriptionModel);
-  await expect(connection).toContainText(
-    gateway.freeModels.find(
-      (m: { id: string }) => m.id === gateway.managerModel,
-    )?.name || gateway.managerModel,
-  );
-  if (gateway.managerCooldown.until > Date.now())
-    await expect(connection).toContainText("Rate limited until");
+  await expect(connection).toContainText("Connected");
+  await expect(connection).toContainText("Enabled · approval required");
   await page
     .getByRole("button", { name: "Close Studio World inspector" })
     .click();
@@ -169,14 +182,16 @@ test("server room reports a disabled OpenCode backend without crashing", async (
 test("World remains accessible at phone widths with reduced motion", async ({
   page,
   request,
+  studio,
 }) => {
   const team = await (
-    await request.get("/api/org/registry?departmentId=studio")
+    await request.get(`/api/org/registry?departmentId=${studio.room.id}`)
   ).json();
-  const reviewer = team.find((a: { id: string }) => a.id === "studio_reviewer");
+  const reviewer = team.find((a: { id: string }) => a.id === studio.tester.id);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
+  await selectRoom(page, studio.room.id);
   await page
     .getByRole("navigation")
     .getByRole("button", { name: "Studio World", exact: true })

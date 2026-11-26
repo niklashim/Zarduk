@@ -1,9 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, requireLive, test } from "./support/fixtures.js";
 
-test("the single-task API still prepares persistent review tasks without execution", async ({
+test("@live the single-task API still prepares persistent review tasks without execution", async ({
   page,
   request,
 }) => {
+  // The Project Manager model routes and plans each request for real.
+  requireLive();
   test.setTimeout(480000);
   const connection = await (await request.get("/api/opencode")).json();
   test.skip(
@@ -87,7 +89,11 @@ test("dashboard connects to real backend, task editor is accessible, and navigat
     .getByRole("navigation")
     .getByRole("button", { name: "Tasks", exact: true })
     .click();
-  await page.getByRole("button", { name: "New task", exact: true }).click();
+  // An empty task list repeats "New task" in its placeholder.
+  await page
+    .getByRole("button", { name: "New task", exact: true })
+    .first()
+    .click();
   const dialog = page.getByRole("dialog", { name: "Create a task" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("Task title")).toBeFocused();
@@ -96,7 +102,8 @@ test("dashboard connects to real backend, task editor is accessible, and navigat
     .getByLabel("Instructions")
     .fill("Draft only; this test does not start an inference run.");
   await expect(
-    dialog.getByRole("button", { name: "Queue task" }),
+    // The header defaults to Local mode.
+    dialog.getByRole("button", { name: "Approve & queue locally" }),
   ).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -135,18 +142,25 @@ for (const size of [
         ),
       )
       .toBe(true);
-    const quickTask = await page
-      .getByRole("heading", { name: "Quick task", exact: true })
-      .boundingBox();
-    const epic = await page
-      .getByRole("heading", { name: "Epic", exact: true })
-      .boundingBox();
-    if (size.width > 760) {
-      expect(epic!.x).toBeGreaterThan(quickTask!.x);
-      expect(epic!.y).toBe(quickTask!.y);
-    } else {
-      expect(epic!.y).toBeGreaterThan(quickTask!.y);
-    }
+    // Poll: the layout settles once the first state snapshot has rendered.
+    await expect
+      .poll(async () => {
+        const quickTask = await page
+          .getByRole("heading", { name: "Quick task", exact: true })
+          .boundingBox();
+        const epic = await page
+          .getByRole("heading", { name: "Epic", exact: true })
+          .boundingBox();
+        if (!quickTask || !epic) return "missing";
+        if (size.width > 760)
+          return epic.x > quickTask.x && epic.y === quickTask.y
+            ? "side by side"
+            : `epic ${epic.x},${epic.y} quick ${quickTask.x},${quickTask.y}`;
+        return epic.y > quickTask.y
+          ? "stacked"
+          : `epic ${epic.y} quick ${quickTask.y}`;
+      })
+      .toBe(size.width > 760 ? "side by side" : "stacked");
     if (size.width < 650) {
       const chat = await page
         .getByRole("heading", { name: "Quick task", exact: true })

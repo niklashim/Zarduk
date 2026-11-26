@@ -1,8 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/fixtures.js";
+
+// A folder below PROJECTS_ROOT to open. scripts/e2e-isolated.mjs creates
+// sample-project/app; against another stack set E2E_PROJECT_FOLDER.
+const folder = (process.env.E2E_PROJECT_FOLDER || "sample-project/app").split(
+  "/",
+);
 
 test("header opens an original project folder, authorizes its room and remembers selection without executing work", async ({
   page,
   request,
+  cleanup,
 }) => {
   const id = `folder_check_${Date.now()}`;
   const before = await (await request.get("/api/state")).json();
@@ -10,14 +17,13 @@ test("header opens an original project folder, authorizes its room and remembers
     data: { id, name: "Folder selection check", projectId: "workspace" },
   });
   expect(created.status()).toBe(201);
+  cleanup.room(id);
   let agentId: string | undefined, projectId: string | undefined;
   try {
     const response = await request.post("/api/org/instances", {
       data: {
         departmentId: id,
-        templateId: before.organization.instances.find(
-          (a: any) => a.id === "studio_engineer",
-        ).templateId,
+        templateId: "local_developer_v1",
         name: "Folder selection engineer",
       },
     });
@@ -35,12 +41,10 @@ test("header opens an original project folder, authorizes its room and remembers
       exact: true,
     });
     await expect(picker).toBeVisible();
-    await picker
-      .getByRole("button", { name: "📁 Zarduk", exact: true })
-      .click();
-    await picker
-      .getByRole("button", { name: "📁 workspace", exact: true })
-      .click();
+    for (const name of folder)
+      await picker
+        .getByRole("button", { name: `📁 ${name}`, exact: true })
+        .click();
     await page.screenshot({
       path: "test-results/project-folder-picker.png",
       fullPage: true,
@@ -54,7 +58,7 @@ test("header opens an original project folder, authorizes its room and remembers
     projectId = room.projectId;
     expect(projectId).not.toBe("workspace");
     expect(state.projects.find((p: any) => p.id === projectId).path).toBe(
-      "/projects-root/Zarduk/workspace",
+      `/projects-root/${folder.join("/")}`,
     );
     expect(room.executionAccess).toBe("project");
     const agent = state.organization.instances.find(

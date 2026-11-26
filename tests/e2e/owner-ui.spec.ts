@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { expect, selectRoom, test } from "./support/fixtures.js";
 
 test("Zarduk branding removes OS decorations and Codex shows real connection metadata", async ({
   page,
@@ -68,17 +68,17 @@ test("Zarduk branding removes OS decorations and Codex shows real connection met
 test("agent Markdown can be reviewed, approved, rejected and rolled back without changing its shared template", async ({
   page,
   request,
+  studio,
 }) => {
   // Full review/reject/rollback/reload plus large-catalog responses and screenshots.
   test.setTimeout(60000);
-  const org = await (await request.get("/api/org")).json();
-  const original = org.instances.find(
-    (a: { id: string }) => a.id === "infra_network",
-  );
+  // A second agent on the Developer's template: editing its instructions
+  // must not change the template the Developer still uses.
+  const original = studio.developer;
   const created = await request.post("/api/org/instances", {
     data: {
       templateId: original.templateId,
-      departmentId: "infra",
+      departmentId: studio.room.id,
       name: `Instruction editor check ${Date.now()}`,
     },
   });
@@ -86,9 +86,7 @@ test("agent Markdown can be reviewed, approved, rejected and rolled back without
   const { instance } = await created.json();
   try {
     await page.goto("/");
-    await page
-      .getByRole("combobox", { name: "Selected department", exact: true })
-      .selectOption("infra");
+    await selectRoom(page, studio.room.id);
     await page
       .getByRole("navigation")
       .getByRole("button", { name: "Agents", exact: true })
@@ -209,15 +207,13 @@ test("agent Markdown can be reviewed, approved, rejected and rolled back without
 test("clicking a waiting World agent shows the exact approval request and supports rejection", async ({
   page,
   request,
+  studio,
 }) => {
-  const team = await (await request.get("/api/org")).json();
-  const org = await (await request.get("/api/org")).json();
-  const room = org.departments.find((d: { id: string }) => d.id === "infra");
+  const room = studio.room;
   const created = await request.post("/api/org/instances", {
     data: {
-      templateId: team.instances.find((a: any) => a.id === "infra_network")
-        .templateId,
-      departmentId: "infra",
+      templateId: studio.developer.templateId,
+      departmentId: room.id,
       name: `Approval inspector check ${Date.now()}`,
     },
   });
@@ -227,7 +223,7 @@ test("clicking a waiting World agent shows the exact approval request and suppor
     const proposed = await request.post("/api/org/tasks", {
       data: {
         projectId: room.projectId,
-        departmentId: "infra",
+        departmentId: room.id,
         agentInstanceId: instance.id,
         title: "Review cross-service network architecture",
         prompt:
@@ -241,9 +237,7 @@ test("clicking a waiting World agent shows the exact approval request and suppor
     expect(task.state).toBe("awaiting_approval");
     expect(task.startedAt).toBeNull();
     await page.goto("/");
-    await page
-      .getByRole("combobox", { name: "Selected department", exact: true })
-      .selectOption("infra");
+    await selectRoom(page, room.id);
     await page
       .getByRole("navigation")
       .getByRole("button", { name: "Studio World", exact: true })

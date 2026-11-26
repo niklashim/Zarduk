@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, requireLive, selectRoom, test } from "./support/fixtures.js";
 test("Studio submission stays visible through routing, specialist preparation, reload and explicit approval", async ({
   page,
   request,
@@ -152,10 +152,12 @@ test("Studio submission stays visible through routing, specialist preparation, r
   );
 });
 
-test("a real saved specialist plan is visible in Tasks and World without starting execution", async ({
+test("@live a real saved specialist plan is visible in Tasks and World without starting execution", async ({
   page,
   request,
 }) => {
+  // Needs a plan a real model prepared earlier (see dashboard.spec.ts).
+  requireLive();
   const before = await (await request.get("/api/state")).json();
   const task = before.tasks.find(
     (t: any) =>
@@ -286,8 +288,11 @@ test("Codex manager approval discloses what is sent and has a separate control",
 
 test("Quick task completes one specialist tag and submits it directly", async ({
   page,
+  studio,
 }) => {
   await page.goto("/");
+  // Mentions list the room's specialists (the coordinator is not one).
+  await selectRoom(page, studio.room.id);
   const field = page.getByRole("textbox", {
     name: "What should one specialist do?",
   });

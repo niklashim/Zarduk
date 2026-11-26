@@ -5,6 +5,10 @@
 //   npm run test:e2e:isolated
 //   npm run test:e2e:isolated -- --keep
 //   npm run test:e2e:isolated -- tests/e2e/studio-create.spec.ts
+//   E2E_LIVE=1 npm run test:e2e:isolated   # also run @live tests (needs
+//                                          # Ollama and provider accounts)
+//
+// CI runs this same script; tests tagged @live skip unless E2E_LIVE is set.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -17,7 +21,10 @@ const keep = args.includes("--keep");
 const specs = args.filter((a) => a !== "--keep");
 const project = `zarduk-e2e-${process.pid}`;
 const sandbox = mkdtempSync(path.join(os.tmpdir(), "zarduk-e2e-"));
-mkdirSync(path.join(sandbox, "projects"));
+// One folder for the "Open project folder" picker test to authorize.
+mkdirSync(path.join(sandbox, "projects", "sample-project", "app"), {
+  recursive: true,
+});
 const env = {
   ...process.env,
   STUDIO_PORT: String(4400 + (process.pid % 90)),
@@ -44,7 +51,17 @@ try {
   if (compose("build") !== 0) throw Error("Build failed");
   if (compose("up", "-d", "--wait", "studio") !== 0)
     throw Error("Stack did not become healthy");
-  status = compose("run", "--rm", "e2e", "npx", "playwright", "test", ...specs);
+  status = compose(
+    "run",
+    "--rm",
+    "-e",
+    `E2E_LIVE=${process.env.E2E_LIVE || ""}`,
+    "e2e",
+    "npx",
+    "playwright",
+    "test",
+    ...specs,
+  );
 } catch (error) {
   console.error(error.message);
 } finally {

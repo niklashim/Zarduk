@@ -1,72 +1,88 @@
-import { test, expect } from "@playwright/test";
+import {
+  expect,
+  openPage,
+  requireLive,
+  selectRoom,
+  test,
+  unique,
+} from "./support/fixtures.js";
 test("department rooms show their configured teams and share the server room", async ({
   page,
   request,
+  cleanup,
+  studio,
 }) => {
-  const org = await (await request.get("/api/org")).json();
-  const network = org.instances.find(
-    (a: { id: string }) => a.id === "infra_network",
+  // A second room with a different team: a DevOps engineer and a skill.
+  const infra = await cleanup.studio({
+    team: "empty",
+    name: unique("Infrastructure room"),
+    extraAgents: ["devops_engineer", "security_reviewer"],
+  });
+  const network = infra.members[0];
+  const skilled = await request.post(
+    `/api/org/instances/${network.id}/skills`,
+    { data: { skillIds: ["network_review"] } },
   );
+  expect(skilled.ok(), await skilled.text()).toBe(true);
+  const org = await (await request.get("/api/org")).json();
+  const configured = org.instances.find(
+    (a: { id: string }) => a.id === network.id,
+  );
+  expect(configured.skillIds).toEqual(["infra_review", "network_review"]);
   await page.goto("/");
-  await page
-    .getByRole("combobox", { name: "Selected department", exact: true })
-    .selectOption("infra");
-  await page
-    .getByRole("navigation")
-    .getByRole("button", { name: "Studio World", exact: true })
-    .click();
+  await selectRoom(page, infra.room.id);
+  await openPage(page, "Studio World");
   await expect(
     page.getByRole("combobox", { name: "Studio World room" }),
-  ).toHaveValue("infra");
-  for (const id of [
-    "infra_manager",
-    "infra_devops",
-    "infra_network",
-    "infra_security",
-    "infra_sre",
-    "infra_platform",
-    "infra_architect",
-  ])
+  ).toHaveValue(infra.room.id);
+  for (const { id } of infra.members)
     await expect(
       page.getByRole("button", { name: `Inspect ${id}`, exact: true }),
     ).toBeVisible();
   await page
-    .getByRole("button", { name: "Inspect infra_network", exact: true })
+    .getByRole("button", { name: `Inspect ${network.id}`, exact: true })
     .click();
   const inspector = page.getByRole("complementary", {
     name: "Studio World inspector",
     exact: true,
   });
   await expect(inspector).toContainText(network.name);
-  await expect(inspector).toContainText(
-    network.skillIds.join(", ") || "None assigned",
-  );
+  await expect(inspector).toContainText(configured.skillIds.join(", "));
   await page
     .getByRole("button", { name: "Close Studio World inspector" })
     .click();
+  await expect(
+    page.getByRole("button", { name: "Inspect opencode station", exact: true }),
+  ).toBeVisible();
   await page.screenshot({
     path: "test-results/studio-infrastructure-room.png",
     fullPage: true,
   });
   await page
     .getByRole("combobox", { name: "Studio World room" })
-    .selectOption("studio");
+    .selectOption(studio.room.id);
   await expect(
-    page.getByRole("button", { name: "Inspect studio_engineer", exact: true }),
+    page.getByRole("button", {
+      name: `Inspect ${studio.developer.id}`,
+      exact: true,
+    }),
+  ).toBeVisible();
+  // Both rooms share the same server room.
+  await expect(
+    page.getByRole("button", { name: "Inspect opencode station", exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("combobox", { name: "Selected department", exact: true }),
-  ).toHaveValue("studio");
+  ).toHaveValue(studio.room.id);
 });
 test("skill drag and drop attaches dependencies without granting permissions; cloned instances retain history", async ({
   page,
   request,
+  studio,
 }) => {
   await page.goto("/");
-  await page
-    .getByRole("combobox", { name: "Selected department", exact: true })
-    .selectOption("infra");
+  await selectRoom(page, studio.room.id);
   await page
     .getByRole("navigation")
     .getByRole("button", { name: "Agents", exact: true })
@@ -81,11 +97,7 @@ test("skill drag and drop attaches dependencies without granting permissions; cl
   await page.getByText("Add an agent", { exact: true }).click();
   await page
     .getByRole("combobox", { name: "New instance template" })
-    .selectOption(
-      (await (await request.get("/api/org")).json()).instances.find(
-        (a: any) => a.id === "infra_network",
-      ).templateId,
-    );
+    .selectOption("local_devops_engineer_v1");
   const name = `Network apprentice ${Date.now()}`;
   await page.getByRole("textbox", { name: "New instance name" }).fill(name);
   await page.getByRole("button", { name: "Create agent" }).click();
@@ -99,6 +111,9 @@ test("skill drag and drop attaches dependencies without granting permissions; cl
   await page
     .getByRole("textbox", { name: "Search skills" })
     .fill("Network Architecture");
+  // Bring the card on screen first: Chromium drops nothing on a target that
+  // has to scroll into view mid-drag.
+  await target.scrollIntoViewIfNeeded();
   await page.locator('[data-skill="network_review"]').dragTo(target);
   await expect
     .poll(async () => {
@@ -135,10 +150,12 @@ test("skill drag and drop attaches dependencies without granting permissions; cl
     .click();
   await expect(target).toHaveCount(0);
 });
-test("Agency profiles are previewed and selectively imported with immutable attribution", async ({
+test("@live Agency profiles are previewed and selectively imported with immutable attribution", async ({
   page,
   request,
 }) => {
+  // Discovery reads the upstream repository on GitHub (rate limited).
+  requireLive();
   test.setTimeout(60000);
   await page.goto("/");
   await page
@@ -192,16 +209,27 @@ test("Agency profiles are previewed and selectively imported with immutable attr
   expect(imported.readOnly).toBe(true);
   expect(imported.source.licenseText).toContain("MIT License");
 });
-test("real read-only OpenCode instance continues in the background while another room waits for the shared model", async ({
+test("@live real read-only OpenCode instance continues in the background while another room waits for the shared model", async ({
   page,
   request,
+  cleanup,
 }) => {
+  // Runs two real OpenCode tasks on the local Ollama model.
+  requireLive();
   test.setTimeout(260000);
-  const cloned = await request.post("/api/org/instances/infra_network/clone", {
-    data: { name: `Local network review ${Date.now()}` },
+  const infra = await cleanup.studio({
+    team: "empty",
+    name: unique("Network review room"),
+    extraAgents: ["devops_engineer"],
   });
-  expect(cloned.status()).toBe(201);
-  const instance = (await cloned.json()).instance;
+  const instance = infra.members[0];
+  expect(
+    (
+      await request.post(`/api/org/instances/${instance.id}/skills`, {
+        data: { skillIds: ["network_review"] },
+      })
+    ).ok(),
+  ).toBe(true);
   const ownedTasks: string[] = [];
   try {
     const configured = await request.post(
@@ -225,7 +253,7 @@ test("real read-only OpenCode instance continues in the background while another
     const r = await request.post("/api/org/tasks", {
       data: {
         projectId: "workspace",
-        departmentId: "infra",
+        departmentId: infra.room.id,
         agentInstanceId: instance.id,
         title: `Department live review ${Date.now()}`,
         prompt:
@@ -247,7 +275,7 @@ test("real read-only OpenCode instance continues in the background while another
     await page.goto("/");
     await page
       .getByRole("combobox", { name: "Selected department", exact: true })
-      .selectOption("infra");
+      .selectOption(infra.room.id);
     await page
       .getByRole("navigation")
       .getByRole("button", { name: "Studio World", exact: true })
@@ -308,8 +336,8 @@ test("real read-only OpenCode instance continues in the background while another
     const cloud = await request.post("/api/org/tasks", {
       data: {
         projectId: "workspace",
-        departmentId: "infra",
-        agentInstanceId: "infra_network",
+        departmentId: infra.room.id,
+        agentInstanceId: instance.id,
         title: "Department cloud gate verification",
         prompt: "Repair a complex multi-file network system",
         provider: "local",
@@ -358,20 +386,16 @@ test("real read-only OpenCode instance continues in the background while another
       await request.post("/api/tasks/history/clear", {
         data: { taskIds: ownedTasks },
       });
-    await request.post(`/api/org/instances/${instance.id}/remove`, {
-      data: {},
-    });
   }
 });
 test("department and skill controls remain usable on a narrow screen", async ({
   page,
+  studio,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page
-    .getByRole("combobox", { name: "Selected department", exact: true })
-    .selectOption("infra");
+  await selectRoom(page, studio.room.id);
   await page
     .getByRole("navigation")
     .getByRole("button", { name: "Studio World", exact: true })
@@ -405,10 +429,12 @@ test("department and skill controls remain usable on a narrow screen", async ({
     page.getByRole("dialog", { name: "Studio team and skill library" }),
   ).toHaveCount(0);
 });
-test("manager inference animates its exact instance without making a cloned manager appear to work", async ({
+test("@live manager inference animates its exact instance without making a cloned manager appear to work", async ({
   page,
   request,
 }) => {
+  // Streams a real chat reply from the Project Manager's model.
+  requireLive();
   test.setTimeout(60000);
   const selectedManager = await (await request.get("/api/opencode")).json();
   test.skip(

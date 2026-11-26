@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, openPage, selectRoom, test } from "./support/fixtures.js";
 
 test("Studio filters current work and keeps workflow help on demand; Tasks shows the report and usage", async ({
   page,
@@ -134,95 +134,72 @@ test("Studio filters current work and keeps workflow help on demand; Tasks shows
 test("World X and Agents remove only the selected instance and preserve task history", async ({
   page,
   request,
+  studio,
 }) => {
-  const ids: string[] = [];
   const create = async (name: string) => {
     const response = await request.post(
-      "/api/org/instances/studio_engineer/clone",
+      `/api/org/instances/${studio.developer.id}/clone`,
       { data: { name } },
     );
     expect(response.status()).toBe(201);
-    const agent = (await response.json()).instance;
-    ids.push(agent.id);
-    return agent;
+    return (await response.json()).instance;
   };
-  try {
-    const world = await create(`World removal ${Date.now()}`);
-    const response = await request.post("/api/org/tasks", {
-      data: {
-        projectId: "workspace",
-        departmentId: "studio",
-        agentInstanceId: world.id,
-        title: "Removal history check",
-        prompt: "Analyze a complex multi-file bug. Read only.",
-        provider: "cloud",
-      },
-    });
-    expect(response.status()).toBe(201);
-    const task = await response.json();
-    await request.post(`/api/tasks/${task.id}/reject`, {
-      data: { reject: true },
-    });
-    const before = await (await request.get(`/api/tasks/${task.id}`)).json();
-    await page.goto("/");
-    await page
-      .getByRole("navigation")
-      .getByRole("button", { name: "Studio World", exact: true })
-      .click();
-    await page
-      .getByRole("button", {
-        name: `Remove ${world.name} from room`,
-        exact: true,
-      })
-      .click();
-    await expect(page.locator(`[data-dev="${world.id}"]`)).toHaveCount(0);
-    await expect(
-      page.getByRole("complementary", {
-        name: "Studio World inspector",
-        exact: true,
-      }),
-    ).toHaveCount(0);
-    expect(await (await request.get(`/api/tasks/${task.id}`)).json()).toEqual(
-      before,
-    );
-    await expect(page.locator('[data-dev="studio_engineer"]')).toBeVisible();
-    const other = await create(`Agents removal ${Date.now()}`);
-    await page.reload();
-    await page
-      .getByRole("navigation")
-      .getByRole("button", { name: "Agents", exact: true })
-      .click();
-    await expect(
-      page.getByRole("region", { name: "Categorized agent library" }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", {
-        name: `Remove ${other.name} from room`,
-        exact: true,
-      })
-      .click();
-    await expect(
-      page.locator(`[data-agent-instance="${other.id}"]`),
-    ).toHaveCount(0);
-    await page.screenshot({
-      path: "test-results/zarduk-compact-agents.png",
-      fullPage: true,
-    });
-  } finally {
-    const state = await (await request.get("/api/state")).json();
-    const taskIds = state.tasks
-      .filter(
-        (t: any) =>
-          ids.includes(t.agentInstanceId) &&
-          ["completed", "failed", "cancelled", "interrupted"].includes(t.state),
-      )
-      .map((t: any) => t.id);
-    if (taskIds.length)
-      await request.post("/api/tasks/history/clear", { data: { taskIds } });
-    for (const id of ids) {
-      const org = await (await request.get("/api/org")).json();
-      if (org.instances.some((a: any) => a.id === id && !a.removedAt))
-        await request.post(`/api/org/instances/${id}/remove`, { data: {} });
-    }
-  }
+  const world = await create(`World removal ${Date.now()}`);
+  const response = await request.post("/api/org/tasks", {
+    data: {
+      projectId: studio.room.projectId,
+      departmentId: studio.room.id,
+      agentInstanceId: world.id,
+      title: "Removal history check",
+      prompt: "Analyze a complex multi-file bug. Read only.",
+      provider: "cloud",
+    },
+  });
+  expect(response.status()).toBe(201);
+  const task = await response.json();
+  await request.post(`/api/tasks/${task.id}/reject`, {
+    data: { reject: true },
+  });
+  const before = await (await request.get(`/api/tasks/${task.id}`)).json();
+  await page.goto("/");
+  await selectRoom(page, studio.room.id);
+  await openPage(page, "Studio World");
+  await page
+    .getByRole("button", {
+      name: `Remove ${world.name} from room`,
+      exact: true,
+    })
+    .click();
+  await expect(page.locator(`[data-dev="${world.id}"]`)).toHaveCount(0);
+  await expect(
+    page.getByRole("complementary", {
+      name: "Studio World inspector",
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  expect(await (await request.get(`/api/tasks/${task.id}`)).json()).toEqual(
+    before,
+  );
+  await expect(
+    page.locator(`[data-dev="${studio.developer.id}"]`),
+  ).toBeVisible();
+  const other = await create(`Agents removal ${Date.now()}`);
+  await page.reload();
+  await openPage(page, "Agents");
+  await expect(
+    page.getByRole("region", { name: "Categorized agent library" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", {
+      name: `Remove ${other.name} from room`,
+      exact: true,
+    })
+    .click();
+  await expect(page.locator(`[data-agent-instance="${other.id}"]`)).toHaveCount(
+    0,
+  );
+  await page.screenshot({
+    path: "test-results/zarduk-compact-agents.png",
+    fullPage: true,
+  });
 });

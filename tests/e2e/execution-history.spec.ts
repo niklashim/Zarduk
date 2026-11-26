@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { addAgent, expect, test, unique } from "./support/fixtures.js";
 
 test("header mode persists and is captured by each durable submission without starting execution", async ({
   page,
@@ -90,154 +90,109 @@ test("header mode persists and is captured by each durable submission without st
 test("Clear history is scoped, reversible after reload, and leaves a waiting task intact", async ({
   page,
   request,
+  cleanup,
 }) => {
-  const state = await (await request.get("/api/state")).json();
-  const source = state.organization.instances.find(
-    (a: any) => a.id === "studio_engineer",
-  );
-  const roomId = `history_check_${Date.now()}`;
-  let instanceId: string | undefined, pendingId: string | undefined;
-  await request.post("/api/org/departments", {
-    data: {
-      id: roomId,
-      name: "History button check",
-      description: "UI fixture",
-      projectId: "workspace",
-      accent: "#9876bc",
-      disabled: false,
-    },
+  const { room } = await cleanup.studio({
+    team: "empty",
+    name: unique("History button check"),
   });
-  try {
-    const created = await request.post("/api/org/instances", {
+  const roomId = room.id;
+  const instanceId = (
+    await addAgent(request, roomId, "local_developer_v1", "History inspector")
+  ).id;
+  const create = async (title: string) => {
+    const r = await request.post("/api/org/tasks", {
       data: {
-        templateId: source.templateId,
+        projectId: "workspace",
         departmentId: roomId,
-        name: "History inspector",
+        agentInstanceId: instanceId,
+        title,
+        prompt: "Read-only fixture",
+        provider: "cloud",
       },
     });
-    expect(created.ok()).toBe(true);
-    instanceId = (await created.json()).instance.id;
-    const create = async (title: string) => {
-      const r = await request.post("/api/org/tasks", {
-        data: {
-          projectId: "workspace",
-          departmentId: roomId,
-          agentInstanceId: instanceId,
-          title,
-          prompt: "Read-only fixture",
-          provider: "cloud",
-        },
-      });
-      expect(r.status()).toBe(201);
-      return r.json();
-    };
-    const pending = await create("Waiting history fixture");
-    pendingId = pending.id;
-    await page.goto("/");
-    await page
-      .getByRole("combobox", { name: "Selected department", exact: true })
-      .selectOption(roomId);
-    await page
-      .getByRole("radiogroup", { name: "Execution mode" })
-      .getByRole("radio", { name: "Cloud", exact: true })
-      .click();
-    await page
-      .getByRole("navigation")
-      .getByRole("button", { name: "Tasks", exact: true })
-      .click();
-    await expect(
-      page.getByRole("combobox", { name: "Selected department", exact: true }),
-    ).toHaveValue(roomId);
-    await page
-      .getByRole("button", { name: "New task", exact: true })
-      .first()
-      .click();
-    const dialog = page.getByRole("dialog", {
-      name: "Create a task",
-      exact: true,
-    });
-    await dialog.getByLabel("Task title").fill("Finished history fixture");
-    await dialog
-      .getByLabel("Instructions")
-      .fill("Read-only UI fixture; do not execute without approval.");
-    await expect(
-      dialog.getByRole("combobox", { name: "Specialist", exact: true }),
-    ).toHaveValue(instanceId!);
-    await dialog
-      .getByRole("button", { name: "Queue for cloud approval", exact: true })
-      .click();
-    await expect(dialog).toHaveCount(0);
-    const updated = await (await request.get("/api/state")).json();
-    const finished = updated.tasks.find(
-      (t: any) =>
-        t.agentInstanceId === instanceId &&
-        t.title === "Finished history fixture",
-    );
-    expect(finished).toMatchObject({
-      executionMode: "codex",
-      provider: "cloud",
-      state: "awaiting_approval",
-      startedAt: null,
-    });
-    await page
-      .getByRole("button", { name: "Reject proposed work", exact: true })
-      .click();
-    await expect(page.locator(`[data-run-id="${finished.id}"]`)).toContainText(
-      "cancelled",
-    );
-    const original = await (
-      await request.get(`/api/tasks/${finished.id}`)
-    ).json();
-    await page
-      .getByRole("button", { name: "Clear history", exact: true })
-      .click();
-    await expect(page.locator(`[data-run-id="${finished.id}"]`)).toHaveCount(0);
-    await expect(page.locator(`[data-run-id="${pending.id}"]`)).toBeVisible();
-    await page.reload();
-    await page
-      .getByRole("navigation")
-      .getByRole("button", { name: "Tasks", exact: true })
-      .click();
-    await expect(page.locator(`[data-run-id="${finished.id}"]`)).toHaveCount(0);
-    await page
-      .getByRole("button", { name: "Restore history", exact: true })
-      .click();
-    await expect(page.locator(`[data-run-id="${finished.id}"]`)).toBeVisible();
-    expect(
-      await (await request.get(`/api/tasks/${finished.id}`)).json(),
-    ).toEqual(original);
-    expect(
-      (await (await request.get(`/api/tasks/${pending.id}`)).json()).state,
-    ).toBe("awaiting_approval");
-    await page.screenshot({
-      path: "test-results/zarduk-execution-history.png",
-      fullPage: true,
-    });
-  } finally {
-    if (pendingId)
-      await request.post(`/api/tasks/${pendingId}/reject`, {
-        data: { reject: true },
-      });
-    if (instanceId) {
-      const state = await (await request.get("/api/state")).json();
-      const taskIds = state.tasks
-        .filter(
-          (t: any) =>
-            t.agentInstanceId === instanceId &&
-            ["completed", "failed", "cancelled", "interrupted"].includes(
-              t.state,
-            ),
-        )
-        .map((t: any) => t.id);
-      if (taskIds.length)
-        await request.post("/api/tasks/history/clear", { data: { taskIds } });
-    }
-    if (instanceId)
-      await request.post(`/api/org/instances/${instanceId}/remove`, {
-        data: {},
-      });
-    await request.post(`/api/org/departments/${roomId}`, {
-      data: { disabled: true },
-    });
-  }
+    expect(r.status()).toBe(201);
+    return r.json();
+  };
+  const pending = await create("Waiting history fixture");
+  await page.goto("/");
+  await page
+    .getByRole("combobox", { name: "Selected department", exact: true })
+    .selectOption(roomId);
+  await page
+    .getByRole("radiogroup", { name: "Execution mode" })
+    .getByRole("radio", { name: "Cloud", exact: true })
+    .click();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Tasks", exact: true })
+    .click();
+  await expect(
+    page.getByRole("combobox", { name: "Selected department", exact: true }),
+  ).toHaveValue(roomId);
+  await page
+    .getByRole("button", { name: "New task", exact: true })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "Create a task",
+    exact: true,
+  });
+  await dialog.getByLabel("Task title").fill("Finished history fixture");
+  await dialog
+    .getByLabel("Instructions")
+    .fill("Read-only UI fixture; do not execute without approval.");
+  await expect(
+    dialog.getByRole("combobox", { name: "Specialist", exact: true }),
+  ).toHaveValue(instanceId!);
+  await dialog
+    .getByRole("button", { name: "Queue for cloud approval", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  const updated = await (await request.get("/api/state")).json();
+  const finished = updated.tasks.find(
+    (t: any) =>
+      t.agentInstanceId === instanceId &&
+      t.title === "Finished history fixture",
+  );
+  expect(finished).toMatchObject({
+    executionMode: "codex",
+    provider: "cloud",
+    state: "awaiting_approval",
+    startedAt: null,
+  });
+  await page
+    .getByRole("button", { name: "Reject proposed work", exact: true })
+    .click();
+  await expect(page.locator(`[data-run-id="${finished.id}"]`)).toContainText(
+    "cancelled",
+  );
+  const original = await (
+    await request.get(`/api/tasks/${finished.id}`)
+  ).json();
+  await page
+    .getByRole("button", { name: "Clear history", exact: true })
+    .click();
+  await expect(page.locator(`[data-run-id="${finished.id}"]`)).toHaveCount(0);
+  await expect(page.locator(`[data-run-id="${pending.id}"]`)).toBeVisible();
+  await page.reload();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Tasks", exact: true })
+    .click();
+  await expect(page.locator(`[data-run-id="${finished.id}"]`)).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Restore history", exact: true })
+    .click();
+  await expect(page.locator(`[data-run-id="${finished.id}"]`)).toBeVisible();
+  expect(await (await request.get(`/api/tasks/${finished.id}`)).json()).toEqual(
+    original,
+  );
+  expect(
+    (await (await request.get(`/api/tasks/${pending.id}`)).json()).state,
+  ).toBe("awaiting_approval");
+  await page.screenshot({
+    path: "test-results/zarduk-execution-history.png",
+    fullPage: true,
+  });
 });

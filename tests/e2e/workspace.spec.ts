@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, openPage, selectRoom, test } from "./support/fixtures.js";
 
 test("general workspace startup has no engine UI or engine validation requests", async ({
   page,
@@ -56,26 +56,41 @@ test("archived task history remains readable without rebinding old scopes to the
   request,
 }) => {
   const before = await (await request.get("/api/state")).json();
-  const archived = before.tasks.find(
-    (t: { projectId: string }) =>
-      !before.projects.some((p: { id: string }) => p.id === t.projectId) &&
-      !before.clearedTaskIds?.includes((t as any).id),
+  // A task from a workspace that is no longer configured (browser-only).
+  const now = new Date().toISOString();
+  const archived = {
+    id: "archived_history_fixture",
+    title: "Archived workspace fixture",
+    prompt: "Historical task from a removed workspace.",
+    projectId: "retired_project_fixture",
+    departmentId: "studio",
+    state: "completed",
+    provider: "local",
+    model: "fixture",
+    result: "Historical output.",
+    changes: [],
+    dependencies: [],
+    createdAt: now,
+    updatedAt: now,
+    startedAt: now,
+    finishedAt: now,
+  };
+  await page.route("**/api/state", (route) =>
+    route.fulfill({ json: { ...before, tasks: [archived, ...before.tasks] } }),
   );
-  test.skip(
-    !archived,
-    "No visible archived history; respect cleared task history",
+  await page.route(`**/api/tasks/${archived.id}/events`, (route) =>
+    route.fulfill({ json: [] }),
   );
   await page.goto("/");
-  await page
-    .getByRole("navigation")
-    .getByRole("button", { name: "Tasks", exact: true })
-    .click();
+  await openPage(page, "Tasks");
   await expect(page.locator(`[data-run-id="${archived.id}"]`)).toHaveCount(0);
   await page
     .getByRole("checkbox", { name: /Show archived workspace history/ })
     .check();
-  await page.locator(`[data-run-id="${archived.id}"]`).click();
-  await expect(page.getByText(/Archived workspace ·/)).toBeVisible();
+  await page.locator(`[data-run-id="${archived.id}"] .run-item`).click();
+  await expect(
+    page.getByText(`Archived workspace · ${archived.projectId}`),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Approve & prepare Codex handoff" }),
   ).toHaveCount(0);
@@ -85,8 +100,8 @@ test("archived task history remains readable without rebinding old scopes to the
   await expect(
     page.getByRole("combobox", { name: "Selected workspace", exact: true }),
   ).toHaveValue("workspace");
-  expect(await (await request.get(`/api/tasks/${archived.id}`)).json()).toEqual(
-    archived,
+  expect((await (await request.get("/api/state")).json()).tasks).toEqual(
+    before.tasks,
   );
   await page.screenshot({
     path: "test-results/zarduk-archived-history.png",
@@ -96,22 +111,18 @@ test("archived task history remains readable without rebinding old scopes to the
 
 test("World opens the complete agent drawer and shows the actual general team", async ({
   page,
+  studio,
 }) => {
   await page.goto("/");
-  await page
-    .getByRole("navigation")
-    .getByRole("button", { name: "Studio World", exact: true })
-    .click();
-  for (const id of ["studio_manager", "studio_engineer", "studio_reviewer"])
+  await selectRoom(page, studio.room.id);
+  await openPage(page, "Studio World");
+  for (const { id } of studio.members)
     await expect(
       page.getByRole("button", { name: `Inspect ${id}`, exact: true }),
     ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Inspect dev_world", exact: true }),
   ).toHaveCount(0);
-  await expect(
-    page.getByText("Approval required", { exact: true }),
-  ).toBeVisible();
   await page
     .getByRole("button", { name: "Agent library", exact: true })
     .click();

@@ -93,7 +93,13 @@ const listTags = () =>
 // OpenCode reads the model list once, here, and talks to Ollama over /v1, which
 // ignores num_ctx. Pin a context window for every tool-capable model first so
 // each one is registered under a name that really gets that context.
+// Ollama may still be starting: retry for up to ~30 s before registering an
+// empty model list (which would make every first task wait for a restart).
 let tags = await listTags();
+for (let attempt = 0; attempt < 10 && !tags.models?.length; attempt++) {
+  await new Promise((r) => setTimeout(r, 3000));
+  tags = await listTags();
+}
 let created = false;
 for (const m of (tags.models || []) as {
   name: string;

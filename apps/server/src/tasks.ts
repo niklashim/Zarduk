@@ -761,6 +761,28 @@ export class TaskManager {
             : "File comparison unavailable: worker stop is unconfirmed.",
         });
       }
+      // The worker refused before opening the run because it's about to
+      // restart to register this model: nothing ran, so queue it again.
+      if (
+        !runOpened &&
+        stopConfirmed &&
+        !this.shuttingDown &&
+        !this.cancellation.has(task.id) &&
+        /restarts automatically to register/.test((error as Error).message)
+      ) {
+        this.store.patch(task.id, {
+          queueReason:
+            "Waiting for the OpenCode worker to register this model; it restarts automatically and the task starts after.",
+        });
+        this.store.transition(
+          task.id,
+          "queued",
+          "Worker is registering the model; the task will start automatically.",
+        );
+        clearTimeout(this.wake);
+        this.wake = setTimeout(() => this.pump(), 15000);
+        return;
+      }
       const message = `${(error as Error).message}${stopConfirmed ? "" : " — worker stop unconfirmed; execution paused while Zarduk checks the stopped run."}`;
       this.store.patch(task.id, { error: message });
       if (!stopConfirmed && !this.shuttingDown)

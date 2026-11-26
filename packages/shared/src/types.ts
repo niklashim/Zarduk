@@ -371,7 +371,15 @@ export const transitions: Record<TaskState, readonly TaskState[]> = {
   ],
   // waiting_dependency: an approved Codex handoff whose task has dependencies.
   blocked: ["queued", "waiting_dependency", "cancelled", "interrupted"],
-  running: ["validating", "completed", "failed", "cancelled", "interrupted"],
+  // queued: only when the worker refused before the run opened (see tasks.ts).
+  running: [
+    "queued",
+    "validating",
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted",
+  ],
   validating: ["completed", "failed", "cancelled", "interrupted"],
   completed: [],
   failed: [],

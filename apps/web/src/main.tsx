@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { localAgentTemplateId } from "../../../packages/shared/src/local-agents.js";
 import { applyTheme, notifyOwner } from "./preferences.js";
 import { SettingsPanel } from "./settings-panel.js";
+import { ProfileSwapNotice } from "./profile-swap-notice.js";
 
 // Apply the saved theme before the first paint to avoid a colour flash.
 applyTheme();
@@ -2151,6 +2152,17 @@ function App() {
             setLibraryOpen(false);
             setGuidedLibrary(false);
           }}
+        />
+      )}
+      {currentRoom && state.organization && (
+        <ProfileSwapNotice
+          key={`${currentRoom.id}-${executionMode}`}
+          mode={executionMode === "local" ? "local" : "cloud"}
+          roomId={currentRoom.id}
+          roomName={currentRoom.name}
+          members={roomMembers}
+          templates={state.organization.templates}
+          onChanged={refreshAll}
         />
       )}
       {projectPickerOpen && (

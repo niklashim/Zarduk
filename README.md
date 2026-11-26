@@ -243,6 +243,13 @@ It never trims your project’s `AGENTS.md` or attached skills, which take
 precedence over the profile. The Project Manager sees a short summary of each
 agent, not the full profile, so routing stays fast on small models.
 
+When the header is on **Local** but a room's agents use large profiles,
+Zarduk offers to switch them to their compact local editions (a Frontend
+Developer becomes the compact Frontend Developer, for example). On **Cloud**
+it offers the reverse, back to the full library profiles. Agents keep their
+name, model, permissions and history, and edited instructions are only
+replaced if you confirm it.
+
 An agent instance belongs to one room and has its own model, permissions, skills,
 and instruction revisions. Open **Instructions & configuration** to edit
 `agent.md`, review changes, or restore a previous revision. Existing tasks

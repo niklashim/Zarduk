@@ -5,6 +5,7 @@ import { StudioEpics } from "./studio-epics.js";
 import type { RoutingDecision } from "../../../packages/shared/src/types.js";
 import { createStudio } from "./studios.js";
 import { suggestTeamFor } from "./team-suggestions.js";
+import { swapTarget } from "../../../packages/shared/src/profile-swaps.js";
 import {
   previewTeamUpgrade,
   applyTeamUpgrade,
@@ -356,6 +357,44 @@ export function organizationApi(
     if (input.instance.preferredModel)
       await requireModel(input.instance.preferredModel);
     res.json(saveInstance(store, input.instance, input.approveWorkspaceEdits));
+  });
+  // Swap an agent between its compact local edition and its full library
+  // profile (when a room moves between local and cloud models). The agent
+  // keeps its name, model, permissions, skills and task history.
+  app.post("/api/org/instances/:id/swap-profile", (req, res) => {
+    const input = z
+      .object({
+        templateId: z.string().min(1).max(200),
+        discardCustomInstructions: z.boolean().default(false),
+      })
+      .strict()
+      .parse(req.body);
+    const { instance, template } = agentInstance(store, req.params.id, false);
+    const templates = organization(store).templates;
+    const allowed = (["local", "cloud"] as const)
+      .map((direction) => swapTarget(template, direction, templates))
+      .find((t) => t?.id === input.templateId);
+    if (!allowed)
+      fail("That profile isn't a local/cloud counterpart of this agent", 409);
+    const custom =
+      template.version.startsWith("owner-") &&
+      !template.version.startsWith("owner-studio-");
+    if (custom && !input.discardCustomInstructions)
+      fail(
+        `${instance.name} has edited instructions. Confirm replacing them, or edit the new profile afterwards.`,
+        409,
+      );
+    const saved = saveInstance(store, {
+      ...instance,
+      templateId: allowed.id,
+      updatedAt: new Date().toISOString(),
+    });
+    store.event(
+      null,
+      "agent.profile_swapped",
+      `${instance.name} now uses the ${allowed.discipline === "local" ? "compact local" : "full"} profile “${allowed.name}”. Earlier tasks keep their original instructions.`,
+    );
+    res.json(saved);
   });
   app.post("/api/org/instances/:id/clone", (req, res) => {
     const old = agentInstance(store, req.params.id, false).instance;

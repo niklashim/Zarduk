@@ -163,8 +163,34 @@ export function EpicDetails({
   );
   const ownerReview = epic.phase === "awaiting_owner";
   const blocked = epic.phase === "blocked";
+  const active = children.find((child) => child.id === epic.activeTaskId);
+  // A stage that only needs the owner's go-ahead: approve it right here.
+  const reviewable =
+    active?.state === "awaiting_approval" &&
+    active.approvalType === "review" &&
+    !archived
+      ? active
+      : undefined;
+  const canRetry =
+    blocked &&
+    !!active &&
+    ["cancelled", "interrupted", "failed"].includes(active.state);
+  const approveStage = async (child: Task) => {
+    setBusy(true);
+    try {
+      await studioRequest(`/tasks/${child.id}/approve-plan`, {
+        approvePlan: true,
+        checkpoint: !child.assignment?.readOnly,
+      });
+      refresh();
+    } catch (error) {
+      onError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const decide = async (
-    action: "close" | "reopen" | "resume" | "feedback" | "delete",
+    action: "close" | "reopen" | "resume" | "feedback" | "delete" | "retry",
   ) => {
     setBusy(true);
     try {
@@ -245,6 +271,17 @@ export function EpicDetails({
                   Resume epic
                 </button>
               )}
+              {canRetry && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  title="Run the same stage again with the same brief and specialist, without a new Project Manager review."
+                  onClick={() => void decide("retry")}
+                >
+                  Retry this stage
+                </button>
+              )}
               {blocked && !conversationReadOnly && (
                 <button
                   type="button"
@@ -276,6 +313,39 @@ export function EpicDetails({
         readOnly={conversationReadOnly || epic.phase === "cancelled"}
         openTask={openTask}
       />
+      {reviewable && (
+        <section className="stage-review" aria-label="Stage ready for review">
+          <h3>Ready for your review: {reviewable.title}</h3>
+          <p className="subtle">
+            {reviewable.assignment?.instanceName || "Specialist"} ·{" "}
+            {reviewable.provider === "cloud" ? "Cloud" : "Local"} ·{" "}
+            {reviewable.assignment?.readOnly
+              ? "read-only"
+              : "can edit files (a checkpoint is saved first)"}
+          </p>
+          <details>
+            <summary>Brief</summary>
+            <pre className="run-output">{reviewable.prompt}</pre>
+          </details>
+          <div className="stage-review-actions">
+            <button
+              type="button"
+              className="button primary"
+              disabled={busy}
+              onClick={() => void approveStage(reviewable)}
+            >
+              <Check size={15} /> Approve and run
+            </button>
+            <button
+              type="button"
+              className="button"
+              onClick={() => openTask(reviewable.id)}
+            >
+              Open details
+            </button>
+          </div>
+        </section>
+      )}
       <section aria-label="Epic task board">
         <h3>
           Subtasks <span className="subtle">{children.length}</span>

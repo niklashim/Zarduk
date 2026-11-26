@@ -660,3 +660,86 @@ it("automatically approves routine Codex reviews and specialist runs in the sele
     },
   );
 }, 15000);
+it("retries a stopped stage with the same brief and specialist, without a new manager review", async () => {
+  await fixture(async ({ store, post }) => {
+    const input = {
+      projectId: "workspace",
+      departmentId: "studio",
+      provider: "local",
+      prompt: "Build shader",
+    } as const;
+    const parent = store.create(
+      {
+        ...input,
+        title: "Build shader",
+        epic: {
+          requestId: crypto.randomUUID(),
+          phase: "working",
+          outline,
+          managerCodex: false,
+        },
+      },
+      "fixture",
+      "draft",
+    );
+    const decision = `/studio/epics/${parent.id}/decision`;
+    const routing = {
+      id: crypto.randomUUID(),
+      projectId: "workspace",
+      departmentId: "studio",
+      targetDepartmentId: "studio",
+      targetProjectId: "workspace",
+      agentId: "infra_devops",
+      agentInstanceId: "infra_devops",
+      prompt:
+        "Epic goal (context only):\nBuild shader\n\nAssigned subtask:\nWrite the shader",
+      provider: "local",
+      modelProvider: "local",
+      reason: "fixture",
+      policyOverride: false,
+      model: "fixture",
+      elapsedMs: 0,
+      createdAt: new Date().toISOString(),
+    };
+    const stopped = store.patch(
+      store.create(
+        { ...input, title: "Write the shader" },
+        "fixture",
+        "cancelled",
+      ).id,
+      { epicId: parent.id, epicStage: 0, routing: routing as never },
+    );
+    store.patch(parent.id, {
+      epic: { ...parent.epic!, activeTaskId: stopped.id },
+    });
+    // Only a paused epic can retry.
+    expect((await post(decision, { action: "retry" })).status).toBe(409);
+    store.patch(parent.id, {
+      epic: { ...store.task(parent.id).epic!, phase: "blocked" },
+    });
+    const response = await post(decision, { action: "retry" });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const epic = store.task(parent.id).epic!;
+    expect(epic.phase).toBe("working");
+    expect(epic.activeTaskId).not.toBe(stopped.id);
+    const retried = store.task(epic.activeTaskId!);
+    expect(retried).toMatchObject({
+      title: "Write the shader",
+      epicId: parent.id,
+      epicStage: 0,
+      routing: { prompt: routing.prompt, agentId: "infra_devops" },
+      intake: { workflow: "single" },
+    });
+    expect(retried.routing!.id).not.toBe(routing.id);
+    expect(
+      store.events(0, parent.id).some((e) => e.kind === "epic.retried"),
+    ).toBe(true);
+    // A run whose stop was never confirmed must not be started twice.
+    store.patch(retried.id, { error: "Worker stop unconfirmed" });
+    store.transition(retried.id, "cancelled");
+    store.patch(parent.id, {
+      epic: { ...store.task(parent.id).epic!, phase: "blocked" },
+    });
+    expect((await post(decision, { action: "retry" })).status).toBe(409);
+  });
+});

@@ -3388,3 +3388,24 @@ select[aria-label="Project tool access"] {
   padding: 4px 6px;
   border-radius: 8px;
 }
+
+.stage-review {
+  border: 1px solid var(--purple);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  background: var(--surface);
+}
+.stage-review h3 {
+  margin: 0 0 4px;
+}
+.stage-review pre {
+  max-height: 240px;
+  overflow: auto;
+}
+.stage-review-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}

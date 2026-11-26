@@ -286,6 +286,46 @@ export class StudioEpics {
     });
   }
 
+  /**
+   * Re-run a stage that stopped before finishing (cancelled, interrupted or
+   * failed before starting) with the same brief and specialist. Unlike
+   * "resume", this skips a new Project Manager review.
+   */
+  private retryStage(task: EpicTask) {
+    if (task.epic.phase !== "blocked")
+      fail("Only a paused epic can retry its stage", 409);
+    this.checkWorkspace(task.departmentId!, task.projectId);
+    const last = this.store.findTask(task.epic.activeTaskId || "");
+    if (!last?.routing || last.epicStage === undefined)
+      fail(
+        "There is no stage to retry. Resume the epic so the Project Manager can assign one.",
+        409,
+      );
+    if (last.error?.includes("stop unconfirmed"))
+      fail(
+        "The previous run may still be running. Confirm it stopped in Tasks before retrying.",
+        409,
+      );
+    return this.store.transaction(() => {
+      const child = this.intake.queueEpicTask(
+        task,
+        last.title,
+        last.epicStage!,
+        {
+          ...last.routing!,
+          id: randomUUID(),
+          createdAt: new Date().toISOString(),
+        },
+      );
+      return this.update(
+        task,
+        { phase: "working", activeTaskId: child.id, summary: undefined },
+        "epic.retried",
+        `Retrying “${last.title}” with ${last.assignment?.instanceName || "the same specialist"}. No new manager review.`,
+      );
+    });
+  }
+
   ownerDecision(id: string, raw: unknown) {
     const input = z
       .discriminatedUnion("action", [
@@ -299,10 +339,12 @@ export class StudioEpics {
           })
           .strict(),
         z.object({ action: z.literal("resume") }).strict(),
+        z.object({ action: z.literal("retry") }).strict(),
       ])
       .parse(raw);
     const task = this.get(id);
     if (input.action === "delete") return this.deleteBlockedEpic(task);
+    if (input.action === "retry") return this.retryStage(task);
     if (input.action === "reopen") {
       if (
         task.state === "draft" &&
@@ -409,7 +451,9 @@ export class StudioEpics {
       this.close();
       return;
     }
-    if (this.stopped || this.active || inference.busy) return;
+    if (this.stopped || this.active) return;
+    // Handoff detection needs no model, so it runs even while one is busy;
+    // only the Project Manager review below waits for the inference gate.
     const tasks = this.store.pendingEpics();
     let next: EpicTask | undefined;
     for (const task of tasks) {
@@ -455,7 +499,7 @@ export class StudioEpics {
         }
       });
     }
-    if (!next) return;
+    if (!next || inference.busy) return;
     const epic = next;
     const controller = new AbortController();
     this.active = controller;

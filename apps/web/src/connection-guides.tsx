@@ -10,10 +10,30 @@ import { OpenCodeConnection } from "./opencode-connection.js";
 import { studioRequest } from "./director.js";
 
 const providers = [
-  { name: "OpenCode", purpose: "Worker & manager routing", icon: Cable },
-  { name: "Codex", purpose: "Approved cloud tasks", icon: Terminal },
-  { name: "Claude", purpose: "Draft a task brief", icon: Cloud },
-  { name: "Local LLM", purpose: "Ollama models", icon: HardDrive },
+  {
+    name: "OpenCode",
+    purpose: "Worker & manager routing",
+    icon: Cable,
+    tip: "The worker that runs agent tasks in Docker, and the free hosted manager models it can use.",
+  },
+  {
+    name: "Codex",
+    purpose: "Approved cloud tasks",
+    icon: Terminal,
+    tip: "Run approved tasks on your ChatGPT subscription through OpenCode (Cloud in the header).",
+  },
+  {
+    name: "Claude",
+    purpose: "Draft a task brief",
+    icon: Cloud,
+    tip: "Sign in with a Claude Console account (API billing) to turn rough ideas into clear task briefs.",
+  },
+  {
+    name: "Local LLM",
+    purpose: "Ollama models",
+    icon: HardDrive,
+    tip: "Your Ollama models: which one the manager and specialists use, and whether its context window fits.",
+  },
 ] as const;
 type Provider = (typeof providers)[number]["name"];
 
@@ -258,10 +278,11 @@ export function ConnectionGuides({
         role="group"
         aria-label="Select a connection"
       >
-        {providers.map(({ name, purpose, icon: Icon }) => (
+        {providers.map(({ name, purpose, icon: Icon, tip }) => (
           <button
             key={name}
             type="button"
+            data-tip={tip}
             aria-pressed={selected === name}
             onClick={() => setSelected(name)}
           >

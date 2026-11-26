@@ -1601,12 +1601,17 @@ function App() {
                     <button
                       className="text-button"
                       disabled={clearingHistory}
+                      data-tip="Bring back finished tasks you cleared from this list. Nothing was deleted."
                       onClick={() => void changeHistory(true)}
                     >
                       Restore history
                     </button>
                   )}
-                  <button className="button small" onClick={() => newTask()}>
+                  <button
+                    className="button small"
+                    data-tip="Write a task yourself: choose the specialist, permissions and dependencies before anything runs."
+                    onClick={() => newTask()}
+                  >
                     <Plus size={14} />
                     New task
                   </button>
@@ -1907,6 +1912,7 @@ function App() {
                               </p>
                               <button
                                 className="button"
+                                data-tip="Mark these file changes as reviewed and OK. This records your decision; it doesn't commit anything."
                                 onClick={() =>
                                   void act(() =>
                                     api(`/tasks/${selected.id}/review`, {
@@ -1919,6 +1925,7 @@ function App() {
                               </button>{" "}
                               <button
                                 className="button"
+                                data-tip="Flag that this result needs more work. Send a follow-up task or feedback to get it fixed."
                                 onClick={() =>
                                   void act(() =>
                                     api(`/tasks/${selected.id}/review`, {
@@ -1984,6 +1991,7 @@ function App() {
                                     disabled={
                                       !terminalStates.has(selected.state)
                                     }
+                                    data-tip="Put the files this task changed back the way they were before it ran. You'll confirm first, and the current state is saved so you can undo."
                                     onClick={() =>
                                       setConfirmRevert(selected.id)
                                     }

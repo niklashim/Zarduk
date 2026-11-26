@@ -53,7 +53,8 @@ try {
       `Kept ${project}. Remove it with: docker compose -p ${project} --profile test down -v`,
     );
   else {
-    compose("down", "-v", "--remove-orphans");
+    // --rmi local also deletes the images this run built (they add up fast).
+    compose("down", "-v", "--remove-orphans", "--rmi", "local");
     rmSync(sandbox, { recursive: true, force: true });
   }
 }

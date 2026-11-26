@@ -93,11 +93,13 @@ const listTags = () =>
 // OpenCode reads the model list once, here, and talks to Ollama over /v1, which
 // ignores num_ctx. Pin a context window for every tool-capable model first so
 // each one is registered under a name that really gets that context.
-// Ollama may still be starting: retry for up to ~30 s before registering an
-// empty model list (which would make every first task wait for a restart).
+// One quick retry if Ollama is slow to answer; boot must stay fast so the
+// container passes its health check even when Ollama isn't running at all.
+// If we still start with no models, a watcher below restarts the worker once
+// Ollama answers, so its models get registered.
 let tags = await listTags();
-for (let attempt = 0; attempt < 10 && !tags.models?.length; attempt++) {
-  await new Promise((r) => setTimeout(r, 3000));
+if (!tags.models?.length) {
+  await new Promise((r) => setTimeout(r, 2000));
   tags = await listTags();
 }
 let created = false;
@@ -379,6 +381,15 @@ async function ensureRegistered(model: string) {
   if (registered.has(pin.name)) return pin.name;
   scheduleRestart(`Prepared ${pin.name} for ${model}`);
   return undefined;
+}
+if (!registered.size) {
+  const watch = setInterval(async () => {
+    const now = await listTags();
+    if (!now.models?.length) return;
+    clearInterval(watch);
+    scheduleRestart("Ollama is reachable now; registering its models");
+  }, 20000);
+  watch.unref();
 }
 const app = express();
 app.get("/health", (_q, r) =>

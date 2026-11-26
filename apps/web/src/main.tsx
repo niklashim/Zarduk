@@ -485,6 +485,17 @@ function App() {
       state.organization?.templates.find((t) => t.id === a.templateId)
         ?.baseRole !== "dev_manager",
   );
+  // "Project Manager, Developer and 7 more": a sentence, not the whole roster.
+  const teamSummary = (() => {
+    const names = [
+      ...roomMembers.filter((a) => !roomSpecialists.includes(a)),
+      ...roomSpecialists,
+    ].map((a) => a.name);
+    const unique = [...new Set(names)];
+    if (unique.length <= 3)
+      return unique.join(", ").replace(/, ([^,]*)$/, " and $1");
+    return `${unique.slice(0, 2).join(", ")} and ${unique.length - 2} more`;
+  })();
   const [addingStarterTeam, setAddingStarterTeam] = useState(false);
   const [confirmRevert, setConfirmRevert] = useState<string>();
   // A swap suggestion reopened from the notification history, shown for its
@@ -1198,7 +1209,7 @@ function App() {
                   <h3>1. Put a team in this room</h3>
                   <p>
                     {roomSpecialists.length
-                      ? `${currentRoom.name} has ${roomSpecialists.map((a) => a.name).join(", ")}. Add more specialists from the agent library whenever this project needs them.`
+                      ? `${currentRoom.name} has ${teamSummary}. Add more specialists from the agent library whenever this project needs them.`
                       : "Your Project Manager needs specialists to hand work to. Start with a Developer and a QA Tester (compact profiles that suit local models), or pick specialists from the library."}
                   </p>
                   {!roomSpecialists.length && (

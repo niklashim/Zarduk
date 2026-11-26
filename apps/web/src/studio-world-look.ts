@@ -220,6 +220,54 @@ export function agentLook(agent: {
   };
 }
 
+// Outfit variations handed out in order to agents of the same kind in one
+// room: hue offset from the kind's hue, outfit lightness and trim shift.
+const roomVariants = [
+  { hue: 0, light: 62, trim: 180 },
+  { hue: 34, light: 48, trim: 150 },
+  { hue: -34, light: 74, trim: 210 },
+  { hue: 68, light: 56, trim: 120 },
+  { hue: -68, light: 68, trim: 240 },
+  { hue: 102, light: 52, trim: 90 },
+];
+
+type LookInput = Parameters<typeof agentLook>[0];
+
+/**
+ * Looks for every agent in one room. Agents of a kind that appears only once
+ * keep their id-based look. When a room holds several agents of the same kind
+ * (two engineers, say) they are ordered by id and each takes its own outfit
+ * hue, shade, trousers and hair style, so they never differ only in hair or
+ * skin. Ordering by id keeps every look stable across reloads.
+ */
+export function roomLooks(agents: LookInput[]): Map<string, AgentLook> {
+  const looks = new Map(agents.map((a) => [a.id, agentLook(a)]));
+  const groups = new Map<AgentKind, string[]>();
+  for (const [id, look] of looks) {
+    if (look.kind === "manager") continue;
+    groups.set(look.kind, [...(groups.get(look.kind) || []), id]);
+  }
+  for (const [kind, ids] of groups) {
+    if (ids.length < 2) continue;
+    const style = kinds[kind];
+    const hairStyles = style.styles || [...new Set(styles)];
+    [...ids].sort().forEach((id, slot) => {
+      const look = looks.get(id)!;
+      const v = roomVariants[slot % roomVariants.length];
+      // Past six agents of one kind, alternate the saturation as well.
+      const sat = slot >= roomVariants.length ? 50 : 70;
+      looks.set(id, {
+        ...look,
+        accent: hsl(style.hue + v.hue, sat, v.light),
+        trim: hsl(style.hue + v.hue + v.trim, 45, v.light > 60 ? 34 : 78),
+        pants: pantsColors[slot % pantsColors.length],
+        hairStyle: hairStyles[slot % hairStyles.length],
+      });
+    });
+  }
+  return looks;
+}
+
 export interface DeskSpot {
   x: number;
   y: number;

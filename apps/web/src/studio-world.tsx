@@ -38,12 +38,17 @@ import {
   cloudApprovalTargets,
 } from "../../../packages/shared/src/world-state.js";
 import {
-  agentLook,
+  roomLooks,
   officeLayout,
   type AgentLook,
   type HairStyle,
 } from "./studio-world-look.js";
-import { paint, accentPaint } from "./studio-world-paint.js";
+import {
+  paint,
+  accentPaint,
+  dayNight,
+  dayPaint,
+} from "./studio-world-paint.js";
 import {
   EpicStages,
   epicStages,
@@ -1130,14 +1135,14 @@ function Scene({
           strokeWidth="6"
         />
         <rect
-          style={paint("#25294c")}
+          style={dayPaint("#25294c", "#a9dcf6")}
           x="309"
           y="183"
           width="213"
           height="120"
         />
         <path
-          style={paint("#3e405c")}
+          style={dayPaint("#3e405c", "#8ea6c6")}
           d="M310 270h16v-30h19v17h23v-36h17v48h19v-30h22v16h27v-40h20v46h23v-23h24v65H310z"
         />
         {Array.from({ length: 22 }, (_, i) => (
@@ -1150,13 +1155,19 @@ function Scene({
             fill={i % 3 ? "#c6a274" : "#9dbbd6"}
           />
         ))}
-        <path d="M310 295h212v8H310z" fill="#b7b4d3" />
+        <path
+          d="M310 295h212v8H310z"
+          style={{ fill: dayNight("#eef3fa", "#b7b4d3") }}
+        />
         <path
           style={paint(null, "#8f6971")}
           d="M365 183v120M420 183v120M475 183v120M309 242h213"
           strokeWidth="5"
         />
-        <path d="M483 191h16v6h7v16h-16v-7h-7z" fill="#c0bbec" />
+        <path
+          d="M483 191h16v6h7v16h-16v-7h-7z"
+          style={{ fill: dayNight("#ffd45e", "#c0bbec") }}
+        />
         {Array.from({ length: 17 }, (_, i) => (
           <rect
             className="world-snow"
@@ -1566,11 +1577,16 @@ function Scene({
         fill="none"
         strokeWidth="7"
       />
-      <text style={paint("#9e7e9f")} x="65" y={down(674)} fontSize="9">
+      <text
+        style={dayPaint("#9e7e9f", "#6a5878")}
+        x="65"
+        y={down(674)}
+        fontSize="9"
+      >
         ZARDUK · AGENT OFFICE
       </text>
       <text
-        style={paint("#8d7eaa")}
+        style={dayPaint("#8d7eaa", "#625a80")}
         x="1250"
         y={down(674)}
         textAnchor="end"
@@ -1768,22 +1784,19 @@ export function StudioWorld({
   const waitingIds = new Set(waits.map((w) => w.task.id));
   const looks = useMemo(() => {
     const org = snapshot.organization;
-    return new Map(
+    return roomLooks(
       agents.map((agent) => {
         const instance = org?.instances.find((i) => i.id === agent.id);
         const template = org?.templates.find(
           (t) => t.id === (agent.templateId || instance?.templateId),
         );
-        return [
-          agent.id,
-          agentLook({
-            id: agent.id,
-            baseRole: agent.baseRole || template?.baseRole,
-            discipline: template?.discipline,
-            name: agent.name || instance?.name || template?.name,
-            specialty: agent.specialty || template?.specialty,
-          }),
-        ];
+        return {
+          id: agent.id,
+          baseRole: agent.baseRole || template?.baseRole,
+          discipline: template?.discipline,
+          name: agent.name || instance?.name || template?.name,
+          specialty: agent.specialty || template?.specialty,
+        };
       }),
     );
   }, [agents, snapshot.organization]);
@@ -2208,6 +2221,7 @@ export function StudioWorld({
                   epic={selectedTask}
                   tasks={tasks}
                   onTask={(id) => inspect("task", id)}
+                  onEpic={() => onTask(selectedTask.id)}
                 />
                 <button
                   className="button"

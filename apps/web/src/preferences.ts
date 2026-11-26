@@ -34,6 +34,12 @@ export const themes = [
     description: "Dark green-grey with a fresh green accent",
     swatch: ["#0e1211", "#161d1b", "#9be8bf"],
   },
+  {
+    id: "light",
+    name: "Light",
+    description: "Soft daylight greys with a deep violet accent",
+    swatch: ["#f4f4f7", "#ededf2", "#3b08a4"],
+  },
 ] as const;
 export type ThemeId = (typeof themes)[number]["id"];
 
@@ -69,6 +75,10 @@ function read<K extends keyof Preferences>(key: K): Preferences[K] {
 export function applyTheme(theme: ThemeId = read("theme")) {
   if (theme === "original") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
+  // The browser chrome colour from index.html is dark; match the Light theme.
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", theme === "light" ? "#f4f4f7" : "#101019");
 }
 
 export function savePreference<K extends keyof Preferences>(

@@ -8,6 +8,11 @@ import type { CSSProperties } from "react";
  * accents). With no theme set the fallbacks reproduce the original hex, so the
  * "Original" theme looks exactly as drawn. SVG presentation attributes cannot
  * use var(), so these are applied through inline `style`.
+ *
+ * Like the stylesheets, every colour is light-dark(day, night): the dark
+ * themes draw the night-time room unchanged, the Light theme a daytime room
+ * whose lightness is lifted and compressed (outlines stay darker than fills,
+ * so the pixel art keeps its shape).
  */
 const cache = new Map<string, string>();
 
@@ -31,14 +36,26 @@ function toHsl(hex: string) {
 
 const round = (n: number) => Math.round(n * 10) / 10;
 
-/** A themed CSS colour for `hex`; `accent` follows the accent hue instead. */
-export function themed(hex: string, accent = false) {
-  const key = `${hex}${accent ? "a" : "n"}`;
+/** Daytime lightness (0–100) for a night-time lightness. */
+export const dayLightness = (l: number) => Math.min(96, 14 + 1.15 * l);
+
+/**
+ * A themed CSS colour for `hex`; `accent` follows the accent hue instead.
+ * `day` overrides the daytime colour (a hex, used as is), e.g. a blue sky.
+ */
+export function themed(hex: string, accent = false, day?: string) {
+  const key = `${hex}${accent ? "a" : "n"}${day || ""}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const { h, s, l } = toHsl(hex);
   const [hv, kv] = accent ? ["--ah", "--ak"] : ["--nh", "--nk"];
-  const value = `hsl(var(${hv}, ${round(h)}) calc(var(${kv}, 1) * ${round(s * 100)}%) ${round(l * 100)}%)`;
+  const night = `hsl(var(${hv}, ${round(h)}) calc(var(${kv}, 1) * ${round(s * 100)}%) ${round(l * 100)}%)`;
+  // Daylight keeps the drawn saturation: the Light theme's muted UI neutrals
+  // would otherwise turn the room grey.
+  const daytime =
+    day ||
+    `hsl(var(${hv}, ${round(h)}) ${round(s * 100)}% ${round(dayLightness(l * 100))}%)`;
+  const value = `light-dark(${daytime}, ${night})`;
   cache.set(key, value);
   return value;
 }
@@ -56,5 +73,15 @@ export function accentPaint(fill?: string | null, stroke?: string | null) {
   const style: CSSProperties = {};
   if (fill) style.fill = themed(fill, true);
   if (stroke) style.stroke = themed(stroke, true);
+  return style;
+}
+
+/** A fixed (unthemed) colour with its own daytime twin for the Light theme. */
+export const dayNight = (day: string, night: string) =>
+  `light-dark(${day}, ${night})`;
+
+/** Themed fill whose daytime colour is drawn by hand (sky, skyline). */
+export function dayPaint(night: string, day: string) {
+  const style: CSSProperties = { fill: themed(night, false, day) };
   return style;
 }

@@ -226,7 +226,9 @@ it("installs the attributed catalog offline, retires untouched starters and keep
   });
   const visible = currentLibraryTemplates(org.templates, org.instances);
   expect(visible.length).toBeGreaterThan(250);
-  const library = visible.filter((t) => t.discipline !== "local");
+  const library = visible.filter(
+    (t) => t.discipline !== "local" && t.discipline !== "tiny",
+  );
   expect(
     library.every((t) => t.instructions.trim() && t.source?.license === "MIT"),
   ).toBe(true);

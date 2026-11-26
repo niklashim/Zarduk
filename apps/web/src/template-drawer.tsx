@@ -9,21 +9,26 @@ import {
   agencyCategoryLabel,
 } from "../../../packages/shared/src/agency.js";
 import { studioRequest } from "./director.js";
-import { fitForTokens } from "../../../packages/shared/src/local-agents.js";
+import {
+  fitForTokens,
+  type ProfileFit as Fit,
+} from "../../../packages/shared/src/local-agents.js";
 import type { AgentInstance } from "../../../packages/shared/src/organization.js";
 import { usePreference, type AgentScope } from "./preferences.js";
 
-type Fit = "compact" | "local16k" | "large";
 const fitOptions: { id: Fit; label: string }[] = [
+  { id: "tiny", label: "Tiny · 4–8K" },
   { id: "compact", label: "Compact" },
   { id: "local16k", label: "Local 16K" },
   { id: "large", label: "Large · Cloud" },
 ];
 const scopeFits: Record<AgentScope, Fit[]> = {
-  all: ["compact", "local16k", "large"],
-  local: ["compact", "local16k"],
+  all: ["tiny", "compact", "local16k", "large"],
+  local: ["tiny", "compact", "local16k"],
   cloud: ["large"],
 };
+const localRank = (t: AgentTemplate) =>
+  t.discipline === "local" ? 2 : t.discipline === "tiny" ? 1 : 0;
 
 /** The snapshot omits instruction bodies but keeps their size. */
 const fitOf = (t: AgentTemplate) =>
@@ -82,10 +87,8 @@ export function TemplateDrawer({
           .includes(search.toLowerCase()),
     )
     // Compact local profiles first: they're the best fit for small models.
-    .sort(
-      (a, b) =>
-        Number(b.discipline === "local") - Number(a.discipline === "local"),
-    );
+    // Tiny ones follow, ahead of the full library.
+    .sort((a, b) => localRank(b) - localRank(a));
   const pages = Math.max(1, Math.ceil(matches.length / 24));
   const current = Math.min(page, pages - 1);
   const purpose = Object.values(agencyCategories).find(
@@ -272,7 +275,7 @@ export function TemplateDrawer({
             </span>
             <span
               className={`fit-badge fit-${fitOf(t).fit}`}
-              title={`Profile adds about ${fitOf(t).tokens.toLocaleString("en-US")} tokens to every task prompt. Compact and 16K profiles leave room for your files on a 16K local model.`}
+              title={`Profile adds about ${fitOf(t).tokens.toLocaleString("en-US")} tokens to every task prompt. Compact and 16K profiles leave room for your files on a 16K local model. Tiny profiles suit 4–8K models in manager chat and Ollama analysis.`}
             >
               {fitOf(t).label} · ~{fitOf(t).tokens.toLocaleString("en-US")}{" "}
               tokens

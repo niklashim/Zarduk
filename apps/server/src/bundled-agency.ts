@@ -6,29 +6,41 @@ import { organization } from "./organization.js";
 import type { Store } from "./store.js";
 import {
   LOCAL_AGENT_VERSION,
+  TINY_AGENT_VERSION,
   localAgentTemplateId,
   localAgents,
+  tinyAgents,
 } from "../../../packages/shared/src/local-agents.js";
 
-/** Compact local-edition templates; added once, never rewritten in place. */
+/** Compact and tiny local-edition templates; added once, never rewritten in place. */
 export function installLocalAgents(store: Store) {
   const existing = new Set(organization(store).templates.map((t) => t.id));
-  const missing = localAgents.filter(
-    (a) => !existing.has(localAgentTemplateId(a.key)),
+  const tiers = [
+    { agents: localAgents, discipline: "local", version: LOCAL_AGENT_VERSION },
+    { agents: tinyAgents, discipline: "tiny", version: TINY_AGENT_VERSION },
+  ];
+  const missing = tiers.flatMap((tier) =>
+    tier.agents
+      .filter((a) => !existing.has(localAgentTemplateId(a.key)))
+      .map((a) => ({ ...tier, a })),
   );
   if (!missing.length) return;
   store.transaction(() => {
-    for (const a of missing)
+    for (const { a, discipline, version } of missing)
       store.saveRecord("template", {
         id: localAgentTemplateId(a.key),
         name: a.name,
-        role: a.coordinator ? "local_manager" : "local_" + a.key,
+        // Keys are unique across tiers (tiny ones start with `tiny_`).
+        role:
+          a.coordinator && discipline === "local"
+            ? "local_manager"
+            : "local_" + a.key,
         baseRole: a.coordinator ? "dev_manager" : "dev_gameplay",
         specialty: a.specialty,
         instructions: a.instructions,
-        version: LOCAL_AGENT_VERSION,
+        version,
         readOnly: true,
-        discipline: "local",
+        discipline,
         skillIds: [],
         createdAt: "2026-11-26T00:00:00.000Z",
       } satisfies AgentTemplate);

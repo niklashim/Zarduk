@@ -31,19 +31,25 @@ import type {
   StudioEvent,
   Task,
 } from "../../../packages/shared/src/types.js";
+import { canonicalDev } from "../../../packages/shared/src/devs.js";
 import {
-  devRoles,
-  canonicalDev,
-  type DevId,
-} from "../../../packages/shared/src/devs.js";
-import {
-  characterTarget,
-  desks,
   devActivity,
   serverStations,
-  officeHomes,
   cloudApprovalTargets,
 } from "../../../packages/shared/src/world-state.js";
+import {
+  agentLook,
+  officeLayout,
+  type AgentLook,
+  type HairStyle,
+} from "./studio-world-look.js";
+import { paint, accentPaint } from "./studio-world-paint.js";
+import {
+  EpicStages,
+  epicStages,
+  ownerWaits,
+  stageColors,
+} from "./studio-world-board.js";
 import { studioRequest } from "./director.js";
 import {
   ApprovalRequest,
@@ -124,7 +130,7 @@ function Interactive({
     </g>
   );
 }
-const sprite = [
+const baseSprite = [
   ".....hhhhhh.....",
   "....hhhhhhhh....",
   "...hhhhhhhhhh...",
@@ -134,8 +140,8 @@ const sprite = [
   "...hssssssssh...",
   "....ssssssss....",
   ".....ssssss.....",
-  "....cccccccc....",
-  "...cccccccccc...",
+  "....ccctcccc....",
+  "...cccttccccc...",
   "..ssccccccccss..",
   "..ssccccccccss..",
   "....ccppcc......",
@@ -146,40 +152,146 @@ const sprite = [
   "....bb..bb......",
   "...kkk..kkk.....",
 ];
+function spriteRows(style: HairStyle) {
+  const rows = baseSprite.map((row) => [...row]);
+  const set = (y: number, x: number, v: string) => (rows[y][x] = v);
+  if (style === "spiky") {
+    rows[0] = [..."....h.hh.hh.h..."];
+    rows[1] = [..."....hhhhhhhhh..."];
+  } else if (style === "long") {
+    for (const [y, xs] of [
+      [6, [3, 12]],
+      [7, [3, 12]],
+      [8, [3, 4, 11, 12]],
+      [9, [3, 12]],
+    ] as const)
+      for (const x of xs) set(y, x, "h");
+  } else if (style === "bald") {
+    rows[0] = [..."................"];
+    rows[1] = [..."....ssssssss...."];
+    rows[2] = [..."...ssssssssss..."];
+  } else if (style === "cap") {
+    rows[0] = [..."....aaaaaaa....."];
+    rows[1] = [..."...aaaaaaaaa...."];
+    rows[2] = [..."...aaaaaaaaaaaa."];
+  }
+  return rows;
+}
+const darkGear = "#2d2a3a";
+function Accessory({ look }: { look: AgentLook }) {
+  switch (look.accessory) {
+    case "tie":
+      return (
+        <g>
+          <path d="M15 -3h18v-6l-4 3-5-5-5 5-4-3z" fill="#f2cf6d" />
+          <rect x="21" y="27" width="6" height="3" fill="#edca86" />
+          <rect x="22" y="30" width="4" height="9" fill="#edca86" />
+        </g>
+      );
+    case "headphones":
+    case "headset":
+      return (
+        <g>
+          <rect x="12" y="0" width="24" height="3" fill={look.accent} />
+          <rect x="6" y="9" width="3" height="9" fill={look.accent} />
+          <rect x="39" y="9" width="3" height="9" fill={look.accent} />
+          <rect x="3" y="12" width="6" height="9" fill={darkGear} />
+          <rect x="39" y="12" width="6" height="9" fill={darkGear} />
+          {look.accessory === "headset" && (
+            <path d="M39 21h3v6h-12v-3h9z" fill={darkGear} />
+          )}
+        </g>
+      );
+    case "glasses":
+      return (
+        <g fill="#2f2840">
+          <rect x="12" y="12" width="10" height="7" />
+          <rect x="26" y="12" width="10" height="7" />
+          <rect x="22" y="14" width="4" height="2" />
+          <rect x="14" y="14" width="6" height="3" fill="#b9d8f0" />
+          <rect x="28" y="14" width="6" height="3" fill="#b9d8f0" />
+        </g>
+      );
+    case "monocle":
+      return (
+        <g>
+          <rect
+            x="25"
+            y="11"
+            width="11"
+            height="9"
+            fill="none"
+            stroke="#e9c77a"
+            strokeWidth="2"
+          />
+          <rect x="35" y="20" width="2" height="12" fill="#e9c77a" />
+        </g>
+      );
+    case "beret":
+      return (
+        <g fill={look.trim}>
+          <rect x="9" y="-3" width="30" height="6" />
+          <rect x="12" y="-6" width="21" height="3" />
+          <rect x="21" y="-9" width="3" height="3" />
+        </g>
+      );
+    case "visor":
+      return (
+        <g>
+          <rect x="9" y="5" width="36" height="3" fill={darkGear} />
+          <path d="M18 31h9v5l-4.5 3-4.5-3z" fill={look.trim} />
+        </g>
+      );
+    case "hardhat":
+      return (
+        <g>
+          <rect x="12" y="-3" width="24" height="6" fill="#f0c24b" />
+          <rect x="6" y="3" width="36" height="3" fill="#d9a53a" />
+          <rect x="22" y="-3" width="4" height="6" fill="#fde18a" />
+        </g>
+      );
+    case "pencil":
+      return (
+        <g>
+          <rect x="36" y="3" width="3" height="15" fill="#f2d77d" />
+          <rect x="36" y="18" width="3" height="3" fill="#3b354b" />
+          <rect x="18" y="33" width="9" height="6" fill="#efe6d4" />
+        </g>
+      );
+    case "badge":
+      return <rect x="27" y="31" width="6" height="6" fill={look.trim} />;
+    default:
+      return null;
+  }
+}
 const CharacterSprite = memo(function CharacterSprite({
-  id,
+  look,
   phase,
 }: {
-  id: DevId;
+  look: AgentLook;
   phase: string;
 }) {
-  const role = devRoles.find((d) => d.id === id)!;
-  const hair: Record<DevId, string> = {
-    dev_manager: "#372738",
-    dev_gameplay: "#694330",
-    dev_world: "#509eaa",
-    dev_character: "#ce69a5",
-    dev_qa: "#df9b4b",
-    dev_art: "#a693d5",
-    dev_audio: "#4a354d",
-  };
+  const headphones = ["headphones", "headset"].includes(look.accessory);
   const palette: Record<string, string> = {
-    h: hair[id],
-    s: id === "dev_audio" ? "#b97f64" : "#f1c291",
+    h: look.hair,
+    s: look.skin,
     e: "#362d40",
-    c: role.accent,
-    p: "#463355",
-    b: "#3b354b",
+    c: look.accent,
+    t: look.trim,
+    p: look.trim,
+    b: look.pants,
     k: "#262334",
-    H: "#5d4d73",
+    H: headphones ? darkGear : look.skin,
+    a: look.kind === "security" ? "#2f4a40" : look.trim,
   };
+  const rows = spriteRows(look.hairStyle);
   return (
     <g
       className={`pixel-person ${phase === "running" || phase === "validating" || phase === "preparing" ? "person-working" : phase === "idle" ? "person-idle" : phase === "completed" ? "person-success" : ""}`}
       transform="translate(-24 -60)"
     >
-      {sprite.flatMap((line, y) =>
-        [...line].map((p, x) =>
+      {rows.flatMap((line, y) =>
+        line.map((p, x) =>
           p === "." ? null : (
             <rect
               key={`${x}-${y}`}
@@ -192,27 +304,10 @@ const CharacterSprite = memo(function CharacterSprite({
           ),
         ),
       )}
-      {id === "dev_qa" && (
-        <g fill="#604774">
-          <rect x="14" y="12" width="9" height="9" />
-          <rect x="26" y="12" width="9" height="9" />
-          <rect x="23" y="15" width="3" height="3" />
-        </g>
+      {look.hairStyle === "bun" && (
+        <rect x="18" y="-6" width="12" height="6" fill={look.hair} />
       )}
-      {id === "dev_art" && (
-        <g fill="#7a548e">
-          <rect x="9" y="0" width="30" height="6" />
-          <rect x="12" y="-3" width="21" height="3" />
-        </g>
-      )}
-      {id === "dev_manager" && <path d="M19 32h10v5H19z" fill="#edca86" />}
-      {["dev_world", "dev_audio", "dev_character"].includes(id) && (
-        <g fill={role.accent}>
-          <rect x="6" y="12" width="3" height="12" />
-          <rect x="39" y="12" width="3" height="12" />
-          <rect x="12" y="0" width="24" height="3" />
-        </g>
-      )}
+      <Accessory look={look} />
     </g>
   );
 });
@@ -241,8 +336,11 @@ function agentActivity(
     ? { ...activity, task: originalTask, state: "disabled" }
     : { ...activity, task: originalTask };
 }
+/** Name plates hold about 19 characters; longer names get an ellipsis. */
+const plateName = (name: string) =>
+  name.length > 19 ? `${name.slice(0, 18).trimEnd()}…` : name;
 function DevActor({
-  id,
+  look,
   instance,
   activity,
   managerActivity,
@@ -252,7 +350,7 @@ function DevActor({
   home,
   approvalTarget,
 }: {
-  id: DevId;
+  look: AgentLook;
   instance: AgentDefinition;
   activity: ReturnType<typeof agentActivity>;
   managerActivity?: string | null;
@@ -272,13 +370,8 @@ function DevActor({
       ? "disabled"
       : activity.state;
   const task = activity.task;
-  const moving = [
-    "connecting",
-    "running",
-    "validating",
-    "awaiting_approval",
-    "preparing",
-  ].includes(phase);
+  // Agents walk to the server that runs their task, or to the approval spot
+  // for cloud/manager approvals; everything else happens at their own desk.
   const target = managerBusy
     ? managerGateway
       ? serverStations.opencode
@@ -286,8 +379,12 @@ function DevActor({
     : phase === "awaiting_approval" &&
         (task?.provider === "cloud" || task?.approvalType === "manager")
       ? approvalTarget || home
-      : moving
-        ? characterTarget(id, task, phase)
+      : ["connecting", "running"].includes(phase) &&
+          task &&
+          task.executionTool !== "godot"
+        ? task.executionTool === "ollama"
+          ? serverStations.ollama
+          : serverStations.opencode
         : home;
   const [position, setPosition] = useState(home);
   const pos = useRef(home);
@@ -315,12 +412,14 @@ function DevActor({
     frame = requestAnimationFrame(move);
     return () => cancelAnimationFrame(frame);
   }, [target.x, target.y]);
-  const role = devRoles.find((d) => d.id === id)!;
+  const name = instance.name || instance.id;
+  const manager = look.kind === "manager";
   return (
     <g
       transform={`translate(${position.x} ${position.y})`}
       data-dev={instance.id}
       data-state={phase}
+      data-kind={look.kind}
       data-target-x={target.x}
       data-target-y={target.y}
     >
@@ -339,53 +438,51 @@ function DevActor({
           fill="transparent"
         />
         <ellipse cx="1" cy="2" rx="27" ry="7" fill="#171322" opacity=".45" />
-        <CharacterSprite id={id} phase={phase} />
+        <CharacterSprite look={look} phase={phase} />
         <g className="actor-name">
           <rect
+            style={paint("#241c35")}
             x="-65"
             y="-91"
             width="130"
             height="21"
             rx="3"
-            fill="#241c35"
-            stroke={role.accent}
+            stroke={look.accent}
             strokeWidth="2"
           />
+          <rect x="-61" y="-87" width="4" height="13" fill={look.accent} />
           <text
-            x="0"
+            style={paint("#f5e9ff")}
+            x="2"
             y="-77"
             textAnchor="middle"
-            fill="#f5e9ff"
             fontSize="11"
             fontWeight="700"
           >
-            {(instance.id === id ? id : instance.name || instance.id).slice(
-              0,
-              23,
-            )}
+            {manager ? "♛ " : ""}
+            {plateName(name)}
           </text>
         </g>
         <rect
+          style={paint("#241c35", "#665070")}
           x="-56"
           y="9"
           width="112"
           height="21"
           rx="3"
-          fill="#241c35"
-          stroke="#665070"
         />
         <rect
           x="-46"
           y="17"
           width="5"
           height="5"
-          fill={colors[phase] || role.accent}
+          fill={colors[phase] || look.accent}
         />
         <text
           x="5"
           y="24"
           textAnchor="middle"
-          fill={colors[phase] || "#d9c8e4"}
+          style={colors[phase] ? { fill: colors[phase] } : paint("#d9c8e4")}
           fontSize="10"
         >
           {managerBusy ? "routing / planning" : stateLabel(phase)}
@@ -399,9 +496,9 @@ function DevActor({
         ].includes(phase) && (
           <g className="task-bubble">
             <path
+              style={paint(null, "#32243c")}
               d="M26 -67h26v22H38l-8 8v-8h-4z"
               fill={colors[phase]}
-              stroke="#32243c"
               strokeWidth="3"
             />
             <text
@@ -421,102 +518,314 @@ function DevActor({
           </g>
         )}
       </Interactive>
-      <g transform="translate(60 -94)">
+      <g transform="translate(78 -81)">
         <Interactive
           label={`Remove ${instance.name} from room`}
           onClick={onRemove}
           className="world-agent-remove"
         >
           <rect
+            style={paint("#3c293f", "#cc9cb8")}
             x="-12"
             y="-12"
             width="24"
             height="24"
             rx="3"
-            fill="#3c293f"
-            stroke="#cc9cb8"
             strokeWidth="2"
           />
-          <path d="M-4-4l8 8m0-8l-8 8" stroke="#f9d9e6" strokeWidth="2" />
+          <path
+            style={paint(null, "#f9d9e6")}
+            d="M-4-4l8 8m0-8l-8 8"
+            strokeWidth="2"
+          />
           <title>Remove from room; task history is kept</title>
         </Interactive>
       </g>
     </g>
   );
 }
-function Desk({ id }: { id: DevId }) {
-  const { x, y } = desks[id];
-  const role = devRoles.find((d) => d.id === id)!;
-  return (
-    <g transform={`translate(${x - 64} ${y - 2})`}>
-      <rect x="0" y="55" width="154" height="13" fill="#211b30" opacity=".45" />
-      <rect x="13" y="10" width="8" height="51" fill="#493144" />
-      <rect x="132" y="13" width="8" height="48" fill="#493144" />
-      <rect x="20" y="19" width="116" height="9" fill="#664151" />
-      <path
-        d="M0 0h138l18 13H18z"
-        fill="#b77c64"
-        stroke="#4c3346"
-        strokeWidth="3"
-      />
-      <path d="M18 13h138v10H18z" fill="#80505a" />
-      <rect
-        x="75"
-        y="-47"
-        width="56"
-        height="42"
-        fill="#29263d"
-        stroke="#a294b5"
-        strokeWidth="3"
-      />
-      <rect x="81" y="-41" width="44" height="30" fill="#252944" />
-      <rect x="96" y="-5" width="8" height="9" fill="#322a43" />
-      <rect x="88" y="2" width="26" height="4" fill="#322a43" />
-      <text
-        x="103"
-        y="-21"
-        fill={role.accent}
-        fontSize="18"
-        fontFamily="monospace"
-        textAnchor="middle"
-      >
-        {id === "dev_qa"
-          ? "✓"
-          : id === "dev_manager"
-            ? "♛"
-            : id === "dev_audio"
-              ? "♫"
-              : id === "dev_art"
-                ? "✦"
-                : "‹/›"}
-      </text>
-      <rect x="58" y="5" width="35" height="5" fill="#493e56" />
-      <rect x="116" y="4" width="17" height="9" fill="#454258" />
-      <rect x="25" y="-6" width="11" height="15" fill={role.accent} />
-      <rect
-        x="36"
-        y="-3"
-        width="5"
-        height="8"
-        fill="none"
-        stroke={role.accent}
-        strokeWidth="3"
-      />
-      <rect x="21" y="9" width="22" height="3" fill="#765064" />
-      {id === "dev_art" && (
+function DeskProp({ look }: { look: AgentLook }) {
+  switch (look.prop) {
+    case "palette":
+      return (
         <g>
           <rect x="45" y="-12" width="18" height="17" fill="#e1b582" />
           {["#cf739e", "#7dc2be", "#efd082"].map((c, i) => (
             <rect key={c} x={47 + i * 5} y="-9" width="4" height="4" fill={c} />
           ))}
         </g>
-      )}
-      {id === "dev_audio" && (
-        <g fill="#31293d">
-          <rect x="56" y="-37" width="15" height="35" />
-          <rect x="61" y="-30" width="5" height="5" fill="#a68dce" />
-          <rect x="60" y="-17" width="7" height="9" fill="#151421" />
+      );
+    case "checklist":
+      return (
+        <g>
+          <rect x="46" y="-14" width="16" height="19" fill="#e9e1cf" />
+          <rect x="50" y="-17" width="8" height="4" fill="#8a7a66" />
+          {[0, 1, 2].map((i) => (
+            <g key={i}>
+              <rect
+                x="49"
+                y={-10 + i * 5}
+                width="3"
+                height="3"
+                fill="#5fb489"
+              />
+              <rect x="54" y={-9 + i * 5} width="6" height="1" fill="#6d6178" />
+            </g>
+          ))}
         </g>
+      );
+    case "shield":
+      return (
+        <path d="M46 -14h16v9c0 6-8 10-8 10s-8-4-8-10z" fill={look.accent} />
+      );
+    case "plant":
+      return (
+        <g>
+          <rect x="48" y="-5" width="12" height="10" fill="#a67158" />
+          <path
+            d="M54 -5v-6m0 3l-5-5m5 5l5-6"
+            stroke="#6b965e"
+            strokeWidth="3"
+          />
+        </g>
+      );
+    case "books":
+      return (
+        <g>
+          <rect x="44" y="-1" width="20" height="5" fill="#a76c72" />
+          <rect x="46" y="-6" width="17" height="5" fill="#697d91" />
+          <rect x="45" y="-11" width="18" height="5" fill="#d0ad7b" />
+        </g>
+      );
+    case "gear":
+      return (
+        <g fill="#8e8a9a">
+          <rect x="48" y="-12" width="12" height="12" />
+          <rect x="52" y="-15" width="4" height="18" />
+          <rect x="45" y="-8" width="18" height="4" />
+          <rect x="52" y="-8" width="4" height="4" fill="#3b354b" />
+        </g>
+      );
+    default:
+      return null;
+  }
+}
+function Desk({ x, y, look }: { x: number; y: number; look: AgentLook }) {
+  const manager = look.kind === "manager";
+  return (
+    <g transform={`translate(${x - 64} ${y - 2})`} data-desk-kind={look.kind}>
+      <rect
+        style={paint("#211b30")}
+        x="0"
+        y="55"
+        width="154"
+        height="13"
+        opacity=".45"
+      />
+      <rect style={paint("#493144")} x="13" y="10" width="8" height="51" />
+      <rect style={paint("#493144")} x="132" y="13" width="8" height="48" />
+      <rect style={paint("#664151")} x="20" y="19" width="116" height="9" />
+      <path
+        style={paint(manager ? "#8a5f4c" : "#b77c64", "#4c3346")}
+        d="M0 0h138l18 13H18z"
+        strokeWidth="3"
+      />
+      <path style={paint("#80505a")} d="M18 13h138v10H18z" />
+      <rect
+        x="18"
+        y="13"
+        width="138"
+        height="2"
+        fill={look.accent}
+        opacity=".7"
+      />
+      <rect
+        style={paint("#29263d", "#a294b5")}
+        x="75"
+        y="-47"
+        width="56"
+        height="42"
+        strokeWidth="3"
+      />
+      <rect style={paint("#252944")} x="81" y="-41" width="44" height="30" />
+      <rect style={paint("#322a43")} x="96" y="-5" width="8" height="9" />
+      <rect style={paint("#322a43")} x="88" y="2" width="26" height="4" />
+      <text
+        x="103"
+        y="-21"
+        fill={look.accent}
+        fontSize="18"
+        fontFamily="monospace"
+        textAnchor="middle"
+      >
+        {look.glyph}
+      </text>
+      <rect style={paint("#493e56")} x="58" y="5" width="35" height="5" />
+      <rect style={paint("#454258")} x="116" y="4" width="17" height="9" />
+      <rect x="25" y="-6" width="11" height="15" fill={look.accent} />
+      <rect
+        x="36"
+        y="-3"
+        width="5"
+        height="8"
+        fill="none"
+        stroke={look.accent}
+        strokeWidth="3"
+      />
+      <rect style={paint("#765064")} x="21" y="9" width="22" height="3" />
+      <DeskProp look={look} />
+      {manager && (
+        <g>
+          <rect x="132" y="-16" width="22" height="13" fill="#edca86" />
+          <text
+            x="143"
+            y="-6"
+            textAnchor="middle"
+            fontSize="8"
+            fontWeight="700"
+            fill="#3a2a1e"
+          >
+            LEAD
+          </text>
+        </g>
+      )}
+    </g>
+  );
+}
+const clip = (text: string, size: number) =>
+  text.length > size ? `${text.slice(0, size - 1).trimEnd()}…` : text;
+/**
+ * The pixel task board on the office wall: what waits for the owner first,
+ * then current work, with one pip per epic stage.
+ */
+function TaskBoardArt({
+  items,
+  waits,
+  roomTasks,
+  total,
+}: {
+  items: Task[];
+  waits: ReturnType<typeof ownerWaits>;
+  roomTasks: Task[];
+  total: number;
+}) {
+  const waiting = new Set(
+    waits.flatMap((w) => [w.task.id, ...(w.epic ? [w.epic.id] : [])]),
+  );
+  const top = waits.length ? 219 : 203;
+  const shown = items.slice(0, 3);
+  return (
+    <g className="world-task-board">
+      <rect
+        style={paint("#28263c", "#a5808e")}
+        x="551"
+        y="178"
+        width="149"
+        height="122"
+        strokeWidth="4"
+      />
+      <text style={paint("#dfc9e4")} x="560" y="192" fontSize="9">
+        TASK BOARD
+      </text>
+      <text
+        style={paint("#9c88b6")}
+        x="692"
+        y="192"
+        textAnchor="end"
+        fontSize="8"
+      >
+        {total} open
+      </text>
+      {!!waits.length && (
+        <g>
+          <rect x="558" y="198" width="135" height="15" fill="#efbc72" />
+          <text
+            x="625"
+            y="209"
+            textAnchor="middle"
+            fontSize="8"
+            fontWeight="700"
+            fill="#2b2031"
+          >
+            ! {waits.length} WAITING FOR YOU
+          </text>
+        </g>
+      )}
+      {shown.map((t, i) => {
+        const y = top + i * 25;
+        const stages = t.epic ? epicStages(t, roomTasks) : [];
+        const owner = waiting.has(t.id);
+        const pip = stages.length
+          ? Math.max(4, Math.min(12, Math.floor(96 / stages.length) - 2))
+          : 0;
+        return (
+          <g key={t.id}>
+            <rect
+              x="560"
+              y={y + 2}
+              width="6"
+              height="6"
+              fill={owner ? "#efbc72" : colors[t.state] || "#a9a0bd"}
+            />
+            <text
+              x="571"
+              y={y + 8}
+              fontSize="8"
+              style={owner ? { fill: "#ffe2b0" } : paint("#d5bedc")}
+            >
+              {clip(t.title, 22)}
+            </text>
+            {stages.length ? (
+              <g>
+                {stages.map((stage) => (
+                  <rect
+                    key={stage.index}
+                    x={571 + stage.index * (pip + 2)}
+                    y={y + 12}
+                    width={pip}
+                    height="4"
+                    fill={stageColors[stage.status]}
+                  />
+                ))}
+                <text
+                  style={paint("#9c88b6")}
+                  x={575 + stages.length * (pip + 2)}
+                  y={y + 17}
+                  fontSize="7"
+                >
+                  {stages.filter((s) => s.status === "done").length}/
+                  {stages.length}
+                </text>
+              </g>
+            ) : (
+              <text style={paint("#9c88b6")} x="571" y={y + 18} fontSize="7">
+                {clip(taskStateLabel(t), 26)}
+              </text>
+            )}
+          </g>
+        );
+      })}
+      {items.length > shown.length && (
+        <text
+          style={paint("#9c88b6")}
+          x="692"
+          y="295"
+          textAnchor="end"
+          fontSize="7"
+        >
+          +{items.length - shown.length} more
+        </text>
+      )}
+      {!items.length && (
+        <text
+          style={paint("#9c88b6")}
+          x="625"
+          y="245"
+          textAnchor="middle"
+          fontSize="10"
+        >
+          All caught up.
+        </text>
       )}
     </g>
   );
@@ -526,6 +835,8 @@ function Scene({
   boardTasks,
   activities,
   agents,
+  looks,
+  roomTasks,
   globalTasks,
   roomName,
   health,
@@ -540,7 +851,9 @@ function Scene({
   boardTasks: Task[];
   activities: Map<string, ReturnType<typeof agentActivity>>;
   globalTasks: Task[];
+  roomTasks: Task[];
   agents: AgentDefinition[];
+  looks: Map<string, AgentLook>;
   roomName: string;
   health?: Health;
   gateway?: OpenCodeStatus;
@@ -553,7 +866,21 @@ function Scene({
   executionMode: "local" | "codex";
 }) {
   const infrastructure = roomName === "DevOps & Infrastructure";
-  const homes = officeHomes(agents);
+  const layout = officeLayout(agents);
+  const homes = layout.homes;
+  // The room grows downwards by one desk row per four more agents.
+  const extra = layout.extra;
+  const down = (y: number) => y + extra;
+  const waits = ownerWaits(boardTasks, roomTasks);
+  const waitingIds = new Set(waits.map((w) => w.task.id));
+  // Owner decisions first, then the rest; subtasks show inside their epic.
+  const boardItems = [
+    ...boardTasks.filter((t) => waitingIds.has(t.id) && !t.epicId),
+    ...waits
+      .filter((w) => w.epic && !waitingIds.has(w.epic.id))
+      .map((w) => w.epic!),
+    ...boardTasks.filter((t) => !waitingIds.has(t.id) && !t.epicId),
+  ].filter((t, i, all) => all.findIndex((x) => x.id === t.id) === i);
   const approvalTargets = cloudApprovalTargets(
     agents
       .filter((a) => {
@@ -603,7 +930,7 @@ function Scene({
   return (
     <svg
       className="studio-scene"
-      viewBox="0 120 1280 570"
+      viewBox={`0 120 1280 ${570 + extra}`}
       role="group"
       aria-label="Interactive pixel art office and model server room"
       shapeRendering="crispEdges"
@@ -618,16 +945,16 @@ function Scene({
           <rect
             width="52"
             height="28"
-            fill={infrastructure ? "#405864" : "#674859"}
+            style={paint(infrastructure ? "#405864" : "#674859")}
           />
           <path
+            style={paint(null, "#48354d")}
             d="M0 0h52M0 14h52M26 0v14M0 14v14M52 14v14"
-            stroke="#48354d"
             strokeWidth="2"
           />
           <path
             d="M2 3h21M28 17h19"
-            stroke={infrastructure ? "#648a91" : "#845964"}
+            style={paint(null, infrastructure ? "#648a91" : "#845964")}
             opacity=".6"
           />
         </pattern>
@@ -637,13 +964,17 @@ function Scene({
           height="32"
           patternUnits="userSpaceOnUse"
         >
-          <rect width="62" height="32" fill="#99705e" />
+          <rect style={paint("#99705e")} width="62" height="32" />
           <path
+            style={paint(null, "#704e50")}
             d="M0 0h62M0 16h62M31 0v16M0 16v16"
-            stroke="#704e50"
             strokeWidth="2"
           />
-          <path d="M5 5h18M36 21h15" stroke="#be9170" opacity=".5" />
+          <path
+            style={paint(null, "#be9170")}
+            d="M5 5h18M36 21h15"
+            opacity=".5"
+          />
         </pattern>
         <pattern
           id="world-tiles"
@@ -651,9 +982,9 @@ function Scene({
           height="38"
           patternUnits="userSpaceOnUse"
         >
-          <rect width="58" height="38" fill="#45465f" />
-          <rect x="2" y="2" width="54" height="34" fill="#4f506b" />
-          <rect x="4" y="4" width="49" height="2" fill="#66617c" />
+          <rect style={paint("#45465f")} width="58" height="38" />
+          <rect style={paint("#4f506b")} x="2" y="2" width="54" height="34" />
+          <rect style={paint("#66617c")} x="4" y="4" width="49" height="2" />
         </pattern>
         <pattern
           id="world-cold-brick"
@@ -661,19 +992,19 @@ function Scene({
           height="28"
           patternUnits="userSpaceOnUse"
         >
-          <rect width="44" height="28" fill="#40324f" />
+          <rect style={paint("#40324f")} width="44" height="28" />
           <path
+            style={paint(null, "#252438")}
             d="M0 0h44M0 14h44M22 0v14M0 14v14"
-            stroke="#252438"
             strokeWidth="2"
           />
         </pattern>
         <g id="world-plant">
           <rect x="9" y="35" width="26" height="7" fill="#d8a473" />
           <path
+            style={paint(null, "#4b3b43")}
             d="M12 42h20l-4 22H16z"
             fill="#a67158"
-            stroke="#4b3b43"
             strokeWidth="3"
           />
           <rect x="20" y="6" width="4" height="31" fill="#6b965e" />
@@ -684,15 +1015,14 @@ function Scene({
         </g>
         <g id="world-bookshelf">
           <rect
+            style={paint("#4c3346", "#af7b64")}
             width="87"
             height="132"
-            fill="#4c3346"
-            stroke="#af7b64"
             strokeWidth="4"
           />
           {[0, 1, 2].map((row) => (
             <g key={row} transform={`translate(8 ${9 + row * 40})`}>
-              <rect width="69" height="31" fill="#2d283d" />
+              <rect style={paint("#2d283d")} width="69" height="31" />
               {[0, 1, 2, 3, 4, 5].map((i) => (
                 <g key={i}>
                   <rect
@@ -726,80 +1056,89 @@ function Scene({
       </defs>
       {/* Cutaway architecture: every surface and furnishing is an independent vector object. */}
       <path
-        d="M34 195L132 136H666l130 140v366H34z"
-        fill="#1c172b"
-        stroke="#161321"
+        style={paint("#1c172b", "#161321")}
+        d={`M34 195L132 136H666l130 140v${366 + extra}H34z`}
         strokeWidth="12"
       />
       <path
+        style={paint(null, "#a0717b")}
         d="M44 214l86-60h524l130 137v66L656 298H130L44 348z"
         fill="url(#world-bricks)"
-        stroke="#a0717b"
         strokeWidth="4"
       />
       <path
+        style={paint(infrastructure ? "#425867" : "#694c59", "#45334d")}
         d="M44 214l86-60v144l-86 50z"
-        fill={infrastructure ? "#425867" : "#694c59"}
-        stroke="#45334d"
-        strokeWidth="4"
-      />
-      <path d="M44 348l86-50h526l128 59v278H44z" fill="url(#world-planks)" />
-      <path
-        d="M44 635h740v17H44z"
-        fill="#5f4659"
-        stroke="#352940"
         strokeWidth="4"
       />
       <path
+        d={`M44 348l86-50h526l128 59v${278 + extra}H44z`}
+        fill="url(#world-planks)"
+      />
+      <path
+        style={paint("#5f4659", "#352940")}
+        d={`M44 ${down(635)}h740v17H44z`}
+        strokeWidth="4"
+      />
+      <path
+        style={paint("#665174", "#3e304d")}
         d="M37 204l89-64h537l133 143-14 13-127-137H131l-87 60z"
-        fill="#665174"
-        stroke="#3e304d"
         strokeWidth="4"
       />
-      <path d="M131 163h521" stroke="#ac7774" strokeWidth="4" />
+      <path style={paint(null, "#ac7774")} d="M131 163h521" strokeWidth="4" />
       <path
-        d="M811 250l76-67h363v451H811z"
+        style={paint(null, "#6a557f")}
+        d={`M811 250l76-67h363v${451 + extra}H811z`}
         fill="url(#world-cold-brick)"
-        stroke="#6a557f"
         strokeWidth="5"
       />
-      <path d="M811 381l76-56h363v309H811z" fill="url(#world-tiles)" />
       <path
+        d={`M811 381l76-56h363v${309 + extra}H811z`}
+        fill="url(#world-tiles)"
+      />
+      <path
+        style={paint("#625074", "#352a46")}
         d="M802 245l82-78h378v18H890l-79 75z"
-        fill="#625074"
-        stroke="#352a46"
         strokeWidth="4"
       />
       <path
-        d="M811 635h451v17H811z"
-        fill="#39354e"
-        stroke="#211c32"
+        style={paint("#39354e", "#211c32")}
+        d={`M811 ${down(635)}h451v17H811z`}
         strokeWidth="4"
       />
       {/* Shared doorway and floor bridge. */}
-      <path d="M778 329h35v257h-35z" fill="#292236" />
-      <path d="M781 354h28v189h-28z" fill="#b78378" />
-      <path d="M786 362h18v177h-18z" fill="#3e3043" />
-      <path d="M779 551h40v80h-40z" fill="#6c5869" />
-      <path d="M791 330v220M806 330v220" stroke="#b99a8c" strokeWidth="3" />
+      <path style={paint("#292236")} d="M778 329h35v257h-35z" />
+      <path style={paint("#b78378")} d="M781 354h28v189h-28z" />
+      <path style={paint("#3e3043")} d="M786 362h18v177h-18z" />
+      <path style={paint("#6c5869")} d="M779 551h40v80h-40z" />
+      <path
+        style={paint(null, "#b99a8c")}
+        d="M791 330v220M806 330v220"
+        strokeWidth="3"
+      />
       <text x="797" y="469" textAnchor="middle" fill="#ffd59b" fontSize="22">
         ››
       </text>
       {/* Snowy city window. */}
       <g>
         <rect
+          style={paint("#3b2d49", "#bc8a78")}
           x="302"
           y="176"
           width="227"
           height="135"
-          fill="#3b2d49"
-          stroke="#bc8a78"
           strokeWidth="6"
         />
-        <rect x="309" y="183" width="213" height="120" fill="#25294c" />
+        <rect
+          style={paint("#25294c")}
+          x="309"
+          y="183"
+          width="213"
+          height="120"
+        />
         <path
+          style={paint("#3e405c")}
           d="M310 270h16v-30h19v17h23v-36h17v48h19v-30h22v16h27v-40h20v46h23v-23h24v65H310z"
-          fill="#3e405c"
         />
         {Array.from({ length: 22 }, (_, i) => (
           <rect
@@ -813,8 +1152,8 @@ function Scene({
         ))}
         <path d="M310 295h212v8H310z" fill="#b7b4d3" />
         <path
+          style={paint(null, "#8f6971")}
           d="M365 183v120M420 183v120M475 183v120M309 242h213"
-          stroke="#8f6971"
           strokeWidth="5"
         />
         <path d="M483 191h16v6h7v16h-16v-7h-7z" fill="#c0bbec" />
@@ -834,15 +1173,20 @@ function Scene({
       <use href="#world-bookshelf" x="173" y="178" />
       <use href="#world-bookshelf" x="62" y="361" transform="scale(.78)" />
       <rect
+        style={paint("#39283a", "#b1816c")}
         x="125"
         y="177"
         width="39"
         height="115"
-        fill="#39283a"
-        stroke="#b1816c"
         strokeWidth="4"
       />
-      <text x="145" y="198" textAnchor="middle" fill="#e5c097" fontSize="10">
+      <text
+        style={paint("#e5c097")}
+        x="145"
+        y="198"
+        textAnchor="middle"
+        fontSize="10"
+      >
         <tspan x="145">MAKE</tspan>
         <tspan x="145" dy="18">
           SMALL
@@ -851,25 +1195,16 @@ function Scene({
           THINGS
         </tspan>
       </text>
-      <rect x="138" y="255" width="15" height="23" fill="#825964" />
+      <rect style={paint("#825964")} x="138" y="255" width="15" height="23" />
       <path
+        style={paint("#423047", "#35273d")}
         d="M271 157v29M274 186h-6l-12 17h30z"
-        stroke="#35273d"
-        fill="#423047"
         strokeWidth="4"
       />
       <path d="M255 205h33" stroke="#efb881" strokeWidth="4" />
       <path d="M212 293l70-90 63 92z" fill="#e4a76f" opacity=".07" />
-      {/* Plants, hanging vines, rug, lamp, floor objects. */}
-      {[65, 274, 538, 712].map((x, i) => (
-        <use
-          key={x}
-          href="#world-plant"
-          x={x}
-          y={i % 2 ? 286 : 520}
-          transform={i === 3 ? "translate(0 -6)" : undefined}
-        />
-      ))}
+      {/* Plants, hanging vines, rug and floor objects. */}
+      <use href="#world-plant" x="274" y="286" />
       <g fill="#65875c">
         {Array.from({ length: 20 }, (_, i) => (
           <rect
@@ -883,114 +1218,112 @@ function Scene({
         ))}
       </g>
       <path
-        d="M282 464h304l26 140H303z"
-        fill="#655075"
-        stroke="#c49376"
+        style={paint("#655075", "#c49376")}
+        d={`M200 ${down(452)}h470l26 ${160}H174z`}
         strokeWidth="5"
       />
       <path
-        d="M296 474h278l21 118H313z"
+        style={paint(null, "#9c718e")}
+        d={`M214 ${down(462)}h442l21 ${138}H192z`}
         fill="none"
-        stroke="#9c718e"
         strokeWidth="3"
       />
       <path
-        d="M410 513h70v9h12v40h-12v9h-70v-9h-12v-40h12z"
+        style={paint(null, "#cfad83")}
+        d={`M400 ${down(505)}h70v9h12v40h-12v9h-70v-9h-12v-40h12z`}
         fill="none"
-        stroke="#cfad83"
         strokeWidth="4"
       />
-      <text x="445" y="549" textAnchor="middle" fontSize="22" fill="#c9a98a">
+      <text
+        style={paint("#c9a98a")}
+        x="435"
+        y={down(541)}
+        textAnchor="middle"
+        fontSize="22"
+      >
         ✧
       </text>
-      <path d="M734 302v123" stroke="#735765" strokeWidth="6" />
-      <path
-        d="M711 319l12-45h25l13 45z"
-        fill="#edc27e"
-        stroke="#76566b"
-        strokeWidth="3"
-      />
-      <path d="M717 290h37" stroke="#ffe0a1" strokeWidth="3" />
-      <rect x="721" y="424" width="30" height="6" fill="#66445a" />
-      <g>
-        <rect
-          x="52"
-          y="551"
-          width="92"
-          height="47"
-          fill="#64536e"
-          stroke="#342c48"
-          strokeWidth="4"
-        />
-        <rect x="48" y="531" width="23" height="66" fill="#79637c" />
-        <rect x="70" y="539" width="68" height="23" fill="#8d7489" />
-        <path d="M77 544h30v-9h22v14h-9v9H86z" fill="#e6c6ba" />
-        <rect x="90" y="540" width="3" height="3" fill="#715462" />
-        <rect x="123" y="531" width="4" height="9" fill="#e6c6ba" />
-      </g>
-      <Interactive label="Inspect manager task board" onClick={onBoard}>
-        <rect
-          x="553"
-          y="181"
-          width="145"
-          height="116"
-          fill="#28263c"
-          stroke="#a5808e"
-          strokeWidth="4"
-        />
-        <text x="625" y="199" textAnchor="middle" fill="#dfc9e4" fontSize="10">
-          PROJECT TASK BOARD
-        </text>
-        {boardTasks.slice(0, 4).map((t, i) => (
-          <g key={t.id}>
+      {layout.rows < 2 && (
+        <g>
+          <use href="#world-plant" x="62" y={down(560)} />
+          <use href="#world-plant" x="700" y={down(560)} />
+          <g>
             <rect
-              x="565"
-              y={211 + i * 19}
-              width="6"
-              height="6"
-              fill={colors[t.state]}
+              style={paint("#64536e", "#342c48")}
+              x="52"
+              y="551"
+              width="92"
+              height="47"
+              strokeWidth="4"
             />
-            <text x="579" y={218 + i * 19} fill="#d5bedc" fontSize="8">
-              {t.title.slice(0, 19)}
-            </text>
+            <rect
+              style={paint("#79637c")}
+              x="48"
+              y="531"
+              width="23"
+              height="66"
+            />
+            <rect
+              style={paint("#8d7489")}
+              x="70"
+              y="539"
+              width="68"
+              height="23"
+            />
+            <path d="M77 544h30v-9h22v14h-9v9H86z" fill="#e6c6ba" />
+            <rect
+              style={paint("#715462")}
+              x="90"
+              y="540"
+              width="3"
+              height="3"
+            />
+            <rect x="123" y="531" width="4" height="9" fill="#e6c6ba" />
           </g>
-        ))}
-        {!boardTasks.length && (
-          <text
-            x="625"
-            y="240"
-            textAnchor="middle"
-            fill="#9c88b6"
-            fontSize="10"
-          >
-            All caught up.
-          </text>
-        )}
+        </g>
+      )}
+      <Interactive label="Inspect manager task board" onClick={onBoard}>
+        <TaskBoardArt
+          items={boardItems}
+          waits={waits}
+          roomTasks={roomTasks}
+          total={boardTasks.length}
+        />
       </Interactive>
-      {devRoles.map((d) => (
-        <Desk key={d.id} id={d.id} />
+      {agents.map((agent) => (
+        <Desk
+          key={agent.id}
+          x={homes[agent.id].x}
+          y={homes[agent.id].y}
+          look={looks.get(agent.id)!}
+        />
       ))}
       {/* Real service stations, not fictional compute resources. */}
       <rect
+        style={{ ...paint("#332743"), ...accentPaint(null, "#8a69a6") }}
         x="898"
         y="211"
         width="333"
         height="51"
-        fill="#332743"
-        stroke="#8a69a6"
         strokeWidth="3"
       />
       <text
+        style={paint("#eadbff")}
         x="1064"
         y="232"
         textAnchor="middle"
-        fill="#eadbff"
         fontSize="16"
         fontWeight="bold"
       >
         MODEL SERVER ROOM
       </text>
-      <text x="1064" y="249" textAnchor="middle" fill="#b8a4cc" fontSize="10">
+      <text
+        style={paint("#b8a4cc")}
+        x="1064"
+        y="249"
+        textAnchor="middle"
+        fontSize="10"
+      >
         Shared inference. Independent agents.
       </text>
       {[
@@ -1035,21 +1368,19 @@ function Scene({
         >
           <g transform={`translate(${station.x} 294)`}>
             <path
+              style={paint("#4a405e", "#252135")}
               d="M0 20l17-18h101l-16 18z"
-              fill="#4a405e"
-              stroke="#252135"
               strokeWidth="3"
             />
             <rect
+              style={paint("#28263a", "#6b5a7b")}
               x="0"
               y="21"
               width="103"
               height="221"
-              fill="#28263a"
-              stroke="#6b5a7b"
               strokeWidth="3"
             />
-            <path d="M103 21l15-19v221l-15 19z" fill="#383449" />
+            <path style={paint("#383449")} d="M103 21l15-19v221l-15 19z" />
             <rect
               x="14"
               y="12"
@@ -1058,7 +1389,13 @@ function Scene({
               fill={station.color}
               opacity={station.active ? 1 : 0.45}
             />
-            <rect x="9" y="33" width="85" height="94" fill="#211f32" />
+            <rect
+              style={paint("#211f32")}
+              x="9"
+              y="33"
+              width="85"
+              height="94"
+            />
             <text
               x="52"
               y="56"
@@ -1069,10 +1406,10 @@ function Scene({
               {station.id === "opencode" ? "‹/›" : "▣"}
             </text>
             <text
+              style={paint("#e4daf1")}
               x="52"
               y="78"
               textAnchor="middle"
-              fill="#e4daf1"
               fontSize="12"
               fontWeight="bold"
             >
@@ -1088,10 +1425,10 @@ function Scene({
               {station.sub}
             </text>
             <text
+              style={paint("#b7a4cb")}
               x="52"
               y="112"
               textAnchor="middle"
-              fill="#b7a4cb"
               fontSize="8"
             >
               {station.status}
@@ -1099,12 +1436,11 @@ function Scene({
             {[0, 1, 2, 3, 4].map((i) => (
               <g key={i}>
                 <rect
+                  style={paint("#181a29", "#524564")}
                   x="12"
                   y={138 + i * 17}
                   width="78"
                   height="11"
-                  fill="#181a29"
-                  stroke="#524564"
                 />
                 <rect
                   className={station.active ? "server-led-live" : ""}
@@ -1115,11 +1451,11 @@ function Scene({
                   fill={station.color}
                 />
                 <rect
+                  style={paint("#44445c")}
                   x="31"
                   y={142 + i * 17}
                   width="32"
                   height="2"
-                  fill="#44445c"
                 />
                 <rect
                   x="72"
@@ -1150,12 +1486,11 @@ function Scene({
             onClick={() => onStation(`model:${model}`)}
           >
             <rect
+              style={paint("#28263b", "#4e4561")}
               x="860"
               y="555"
               width="190"
               height="48"
-              fill="#28263b"
-              stroke="#4e4561"
             />
             <rect
               x="870"
@@ -1168,10 +1503,10 @@ function Scene({
                   : "#726785"
               }
             />
-            <text x="882" y="571" fill="#c8b9dc" fontSize="9">
+            <text style={paint("#c8b9dc")} x="882" y="571" fontSize="9">
               {model}
             </text>
-            <text x="882" y="590" fill="#8fac9a" fontSize="9">
+            <text style={paint("#8fac9a")} x="882" y="590" fontSize="9">
               {health.ollama.loaded?.some((m) => m.name === model)
                 ? "loaded"
                 : health.ollama.models.includes(model)
@@ -1182,14 +1517,13 @@ function Scene({
         ))}
       <g aria-label="OpenCode provider status">
         <rect
+          style={paint("#28263b", "#4e4561")}
           x="1065"
           y="555"
           width="180"
           height="66"
-          fill="#28263b"
-          stroke="#4e4561"
         />
-        <text x="1075" y="572" fill="#c8b9dc" fontSize="10">
+        <text style={paint("#c8b9dc")} x="1075" y="572" fontSize="10">
           Codex ·{" "}
           {gatewayError
             ? "unavailable"
@@ -1199,12 +1533,12 @@ function Scene({
                 : "sign-in needed"
               : "checking…"}
         </text>
-        <text x="1075" y="591" fill="#c8b9dc" fontSize="9">
+        <text style={paint("#c8b9dc")} x="1075" y="591" fontSize="9">
           {executionMode === "local"
             ? "Manager · local Ollama"
             : "Manager · Cloud"}
         </text>
-        <text x="1075" y="608" fill="#9e8eaf" fontSize="8">
+        <text style={paint("#9e8eaf")} x="1075" y="608" fontSize="8">
           {executionMode === "local"
             ? health?.ollama.model
             : gateway?.subscriptionModel || "Connect subscription"}
@@ -1225,21 +1559,32 @@ function Scene({
         strokeWidth="4"
       />
       <use href="#world-plant" x="1234" y="484" />
-      <rect x="1210" y="270" width="26" height="4" fill="#6b597a" />
-      <path d="M1230 191v66h-25" fill="none" stroke="#887695" strokeWidth="7" />
-      <text x="65" y="674" fill="#9e7e9f" fontSize="9">
+      <rect style={paint("#6b597a")} x="1210" y="270" width="26" height="4" />
+      <path
+        style={paint(null, "#887695")}
+        d="M1230 191v66h-25"
+        fill="none"
+        strokeWidth="7"
+      />
+      <text style={paint("#9e7e9f")} x="65" y={down(674)} fontSize="9">
         ZARDUK · AGENT OFFICE
       </text>
-      <text x="1250" y="674" textAnchor="end" fill="#8d7eaa" fontSize="9">
+      <text
+        style={paint("#8d7eaa")}
+        x="1250"
+        y={down(674)}
+        textAnchor="end"
+        fontSize="9"
+      >
         SHARED MODEL ROOM
       </text>
-      <text x="145" y="172" fill="#ddc4ed" fontSize="13">
+      <text style={accentPaint("#ddc4ed")} x="145" y="172" fontSize="13">
         {roomName.toUpperCase()}
       </text>
       {agents.map((agent) => (
         <DevActor
           key={agent.id}
-          id={canonicalDev(agent.baseRole || agent.id)}
+          look={looks.get(agent.id)!}
           instance={agent}
           home={homes[agent.id]}
           approvalTarget={approvalTargets[agent.id]}
@@ -1419,6 +1764,29 @@ export function StudioWorld({
   const history = tasks.filter((t) =>
     ["completed", "failed", "cancelled", "interrupted"].includes(t.state),
   );
+  const waits = ownerWaits(current, tasks);
+  const waitingIds = new Set(waits.map((w) => w.task.id));
+  const looks = useMemo(() => {
+    const org = snapshot.organization;
+    return new Map(
+      agents.map((agent) => {
+        const instance = org?.instances.find((i) => i.id === agent.id);
+        const template = org?.templates.find(
+          (t) => t.id === (agent.templateId || instance?.templateId),
+        );
+        return [
+          agent.id,
+          agentLook({
+            id: agent.id,
+            baseRole: agent.baseRole || template?.baseRole,
+            discipline: template?.discipline,
+            name: agent.name || instance?.name || template?.name,
+            specialty: agent.specialty || template?.specialty,
+          }),
+        ];
+      }),
+    );
+  }, [agents, snapshot.organization]);
   const boardLists = {
     Current: current,
     "Needs review": reviews,
@@ -1519,6 +1887,8 @@ export function StudioWorld({
       <div ref={stage} id="studio-office-map" className="world-stage">
         <Scene
           boardTasks={current}
+          roomTasks={tasks}
+          looks={looks}
           activities={activities}
           globalTasks={globalTasks}
           agents={agents}
@@ -1545,7 +1915,11 @@ export function StudioWorld({
                 selection?.kind === "dev" && selection.id === role.id
               }
               onClick={() => inspect("dev", role.id)}
-              style={{ "--dev-accent": role.accent } as React.CSSProperties}
+              style={
+                {
+                  "--dev-accent": looks.get(role.id)?.accent,
+                } as React.CSSProperties
+              }
             >
               <span className="roster-dot" />
               <strong>{role.name}</strong>
@@ -1744,23 +2118,56 @@ export function StudioWorld({
                     ),
                   )}
                 </div>
+                {boardView !== "History" && !!waits.length && (
+                  <section className="board-owner" aria-label="Waiting for you">
+                    <h3>Ready for your review</h3>
+                    <ul>
+                      {waits.map((wait) => (
+                        <li key={wait.task.id}>
+                          <strong>{wait.epic?.title || wait.task.title}</strong>
+                          <span>{wait.reason}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 <div className="inspector-board">
                   {boardLists[boardView].map((t) => (
-                    <button key={t.id} onClick={() => inspect("task", t.id)}>
-                      <strong>{t.title}</strong>
-                      <small>
-                        {[
-                          t.reference,
-                          t.assignment?.instanceName ||
-                            (t.epic ? "Project Manager" : undefined),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
-                      <span className={`badge ${t.state}`}>
-                        {taskStateLabel(t)}
-                      </span>
-                    </button>
+                    <div
+                      key={t.id}
+                      className={`board-item${waitingIds.has(t.id) || waits.some((w) => w.epic?.id === t.id) ? " owner" : ""}`}
+                    >
+                      <button onClick={() => inspect("task", t.id)}>
+                        <strong>{t.title}</strong>
+                        <small>
+                          {[
+                            t.reference,
+                            t.epicId &&
+                              t.epicStage !== undefined &&
+                              `Stage ${t.epicStage + 1}`,
+                            t.assignment?.instanceName ||
+                              (t.epic ? "Project Manager" : undefined),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
+                        <span className="board-item-status">
+                          <span className={`badge ${t.state}`}>
+                            {taskStateLabel(t)}
+                          </span>
+                          {waitingIds.has(t.id) && (
+                            <span className="badge owner-turn">Your turn</span>
+                          )}
+                        </span>
+                      </button>
+                      {t.epic && (
+                        <EpicStages
+                          epic={t}
+                          tasks={tasks}
+                          onTask={(id) => inspect("task", id)}
+                        />
+                      )}
+                    </div>
                   ))}
                   {!boardLists[boardView].length && (
                     <p>
@@ -1775,12 +2182,33 @@ export function StudioWorld({
               </>
             )}
             {selectedTask?.epic && (
-              <section>
+              <section className="world-epic">
                 <h3>{selectedTask.title}</h3>
                 <p>{taskStateLabel(selectedTask)}</p>
+                {waits
+                  .filter(
+                    (w) =>
+                      w.task.id === selectedTask.id ||
+                      w.epic?.id === selectedTask.id,
+                  )
+                  .map((wait) => (
+                    <div className="board-owner" key={wait.task.id}>
+                      <h4>Ready for your review</h4>
+                      <p>
+                        {wait.task.id === selectedTask.id
+                          ? wait.reason
+                          : `${wait.task.title}: ${wait.reason}`}
+                      </p>
+                    </div>
+                  ))}
                 {selectedTask.epic.summary && (
                   <p>{selectedTask.epic.summary}</p>
                 )}
+                <EpicStages
+                  epic={selectedTask}
+                  tasks={tasks}
+                  onTask={(id) => inspect("task", id)}
+                />
                 <button
                   className="button"
                   onClick={() => onTask(selectedTask.id)}

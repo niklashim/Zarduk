@@ -189,6 +189,7 @@ try {
     model: runtime,
     tools,
     toolCount: first.tools?.length || 0,
+    toolNames: (first.tools || []).map((t) => t.function?.name || t.name),
     tokens: {
       total,
       toolDefinitions: total - withoutTools,

@@ -583,11 +583,16 @@ it("automatically approves routine Codex reviews and specialist runs in the sele
       });
       expect(reviewInputs).toHaveLength(0);
 
-      const policy = (enabled: boolean, projectId = "workspace") =>
+      const policy = (
+        enabled: boolean,
+        projectId = "workspace",
+        level: "safe" | "all" = "all",
+      ) =>
         post("/studio/auto-approval", {
           enabled,
           projectId,
           departmentId: "studio",
+          level,
         });
       expect((await policy(true, "wrong-workspace")).status).toBe(409);
       nextDecision(first, "Shader generated and ready to verify.");
@@ -596,11 +601,19 @@ it("automatically approves routine Codex reviews and specialist runs in the sele
         "Shader verification passed.",
       );
       nextDecision(ready);
+      // "Safe" only approves local read-only runs: the cloud manager review waits.
+      expect((await policy(true, "workspace", "safe")).status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      expect(store.task(epic.id)).toMatchObject({
+        state: "awaiting_approval",
+        approvalType: "manager",
+      });
+      expect(reviewInputs).toHaveLength(0);
       const response = await policy(true);
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
         autoApprovalScopes: [
-          { departmentId: "studio", projectId: "workspace" },
+          { departmentId: "studio", projectId: "workspace", level: "all" },
         ],
       });
       await vi.waitFor(

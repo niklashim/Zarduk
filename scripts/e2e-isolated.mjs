@@ -1,0 +1,60 @@
+// Run the browser tests against a throwaway stack: its own Compose project,
+// port, workspace and volumes. Your running Studio and its data are never
+// touched, and everything is removed afterwards (pass --keep to inspect it).
+//
+//   npm run test:e2e:isolated
+//   npm run test:e2e:isolated -- --keep
+//   npm run test:e2e:isolated -- tests/e2e/studio-create.spec.ts
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const keep = args.includes("--keep");
+const specs = args.filter((a) => a !== "--keep");
+const project = `zarduk-e2e-${process.pid}`;
+const sandbox = mkdtempSync(path.join(os.tmpdir(), "zarduk-e2e-"));
+mkdirSync(path.join(sandbox, "projects"));
+const env = {
+  ...process.env,
+  STUDIO_PORT: String(4400 + (process.pid % 90)),
+  WORKSPACE_PATH: path.join(sandbox, "workspace"),
+  PROJECTS_ROOT: path.join(sandbox, "projects"),
+};
+const run = (cmd, cmdArgs, options = {}) => {
+  const result = spawnSync(cmd, cmdArgs, {
+    cwd: repo,
+    env,
+    stdio: "inherit",
+    ...options,
+  });
+  return result.status ?? 1;
+};
+const compose = (...a) =>
+  run("docker", ["compose", "-p", project, "--profile", "test", ...a]);
+
+let status = 1;
+try {
+  console.log(`Isolated stack ${project} (workspace ${sandbox})`);
+  if (run("node", ["scripts/prepare-workspace.mjs"]) !== 0)
+    throw Error("Workspace preparation failed");
+  if (compose("build") !== 0) throw Error("Build failed");
+  if (compose("up", "-d", "--wait", "studio") !== 0)
+    throw Error("Stack did not become healthy");
+  status = compose("run", "--rm", "e2e", "npx", "playwright", "test", ...specs);
+} catch (error) {
+  console.error(error.message);
+} finally {
+  if (keep)
+    console.log(
+      `Kept ${project}. Remove it with: docker compose -p ${project} --profile test down -v`,
+    );
+  else {
+    compose("down", "-v", "--remove-orphans");
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+}
+process.exit(status);

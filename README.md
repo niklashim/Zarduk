@@ -197,10 +197,12 @@ free model or Ollama can answer chat while a hosted specialist is running.
 Codex chat waits for the shared slot. The local Ollama service is shared by the
 rooms.
 
-Use **Auto-approve** in the header to approve pending and future routine work
-in the selected room and workspace. It covers Codex manager routing, prepared
-plans, and specialist runs. Writable runs still create a checkpoint. High-risk
-changes and final epic sign-off require manual approval.
+Use **Auto-approve** in the header to approve pending and future work in the
+selected room and workspace. It starts at **Safe · local read-only**, which
+approves only local runs that can't change files, so nothing leaves your
+computer without you. Choose **All routine work** to also approve Codex manager
+routing, cloud runs and workspace edits. Writable runs still create a
+checkpoint. High-risk changes and final epic sign-off always need you.
 
 Task history shows reported usage, exit status, and available diffs.
 **Clear history** hides eligible finished tasks and **Restore history** brings

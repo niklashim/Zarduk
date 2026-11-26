@@ -530,14 +530,18 @@ function App() {
   };
   const visibleWork = workByFilter[workFilter];
   const project = state.projects.find((p) => p.id === projectId);
-  const autoApprove =
-    state.autoApprovalScopes?.some(
-      (scope) =>
-        scope.departmentId === departmentId && scope.projectId === projectId,
-    ) ?? false;
+  const autoApprovalScope = state.autoApprovalScopes?.find(
+    (scope) =>
+      scope.departmentId === departmentId && scope.projectId === projectId,
+  );
+  const autoApprove = !!autoApprovalScope;
+  const autoApprovalLevel = autoApprovalScope?.level ?? "all";
   const autoApprovalDescription =
-    "Automatically approve pending and future routing and routine runs in this room and workspace. High-risk changes and final epic sign-off require manual approval.";
-  const toggleAutoApproval = async () => {
+    "Automatically approve work in this room and workspace. Safe (the default) approves only local, read-only runs. All also approves cloud runs, workspace edits and manager routing. High-risk changes and final epic sign-off always need you.";
+  const toggleAutoApproval = async (
+    enabled = !autoApprove,
+    level: "safe" | "all" = "safe",
+  ) => {
     setChangingAutoApproval(true);
     try {
       const { autoApprovalScopes } = await api<
@@ -545,7 +549,8 @@ function App() {
       >("/studio/auto-approval", {
         departmentId,
         projectId,
-        enabled: !autoApprove,
+        enabled,
+        level,
       });
       setState((previous) => ({ ...previous, autoApprovalScopes }));
     } catch (error) {
@@ -947,6 +952,24 @@ function App() {
               <span className="approval-switch-track" aria-hidden="true" />
               Auto-approve
             </button>
+            {autoApprove && (
+              <select
+                className="approval-level"
+                aria-label="Auto-approve scope"
+                title={autoApprovalDescription}
+                value={autoApprovalLevel}
+                disabled={changingAutoApproval}
+                onChange={(e) =>
+                  void toggleAutoApproval(
+                    true,
+                    e.target.value as "safe" | "all",
+                  )
+                }
+              >
+                <option value="safe">Safe · local read-only</option>
+                <option value="all">All routine work</option>
+              </select>
+            )}
           </div>
           <label className="project-select org-context-select">
             <select
@@ -1202,10 +1225,13 @@ function App() {
                 <div>
                   <h3>3. Choose how approvals work</h3>
                   <p>
-                    Auto-approve covers pending and future routine runs and
-                    manager routing for {currentRoom.name} in {project?.name}.
-                    It can authorize cloud usage and workspace edits. High-risk
-                    work and final epic sign-off still need your review.
+                    Auto-approve starts at <strong>Safe</strong>: it approves
+                    local, read-only runs for {currentRoom.name} in{" "}
+                    {project?.name}, so nothing leaves this computer and no
+                    files change without you. Switch it to{" "}
+                    <strong>All routine work</strong> in the header to also
+                    approve cloud runs, edits and manager routing. High-risk
+                    work and final epic sign-off always need your review.
                   </p>
                   <button
                     className="button"

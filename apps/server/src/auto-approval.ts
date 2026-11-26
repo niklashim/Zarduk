@@ -11,7 +11,13 @@ import { redactSecrets } from "../../../packages/shared/src/secrets.js";
 import type { Department } from "../../../packages/shared/src/organization.js";
 import type { Task } from "../../../packages/shared/src/types.js";
 
-type Scope = { departmentId: string; projectId: string };
+/**
+ * "safe" approves only local, read-only runs (nothing leaves the machine and
+ * no files change); "all" also approves cloud runs, workspace edits and
+ * manager routing. Scopes saved before levels existed mean "all".
+ */
+type Level = "safe" | "all";
+type Scope = { departmentId: string; projectId: string; level?: Level };
 const key = "studio:auto-approval";
 const retryMessage = "Auto-approval waiting: ";
 const inputSchema = z
@@ -19,6 +25,7 @@ const inputSchema = z
     departmentId: z.string().min(1).max(100),
     projectId: z.string().min(1).max(80),
     enabled: z.boolean(),
+    level: z.enum(["safe", "all"]).optional(),
   })
   .strict();
 const sameScope = (a: Scope, b: { departmentId?: string; projectId: string }) =>
@@ -40,8 +47,19 @@ export function autoApprovalApi(
   let approving = false;
   const retryAt = new Map<string, number>();
 
-  function eligible(task: Task) {
+  function eligible(task: Task, level: Level = "all") {
     if (task.state !== "awaiting_approval") return false;
+    if (level === "safe")
+      return (
+        task.approvalType === "review" &&
+        task.provider === "local" &&
+        task.assignment?.readOnly === true &&
+        task.risk !== "high" &&
+        !riskyOperation(task.prompt) &&
+        (Boolean(task.intake?.plan) ||
+          (task.intake?.workflow === "single" &&
+            task.intake.phase === "awaiting_review"))
+      );
     if (task.approvalType === "manager")
       return (
         Boolean(task.epic || task.intake) &&
@@ -68,8 +86,9 @@ export function autoApprovalApi(
   }
 
   function allowed(task: Task, enabled: Scope[], rooms: Department[]) {
+    const scope = enabled.find((value) => sameScope(value, task));
     return (
-      enabled.some((scope) => sameScope(scope, task)) &&
+      !!scope &&
       rooms.some(
         (room) =>
           !room.disabled &&
@@ -77,7 +96,7 @@ export function autoApprovalApi(
           room.projectId === task.projectId,
       ) &&
       config.projects.some((project) => project.id === task.projectId) &&
-      eligible(task)
+      eligible(task, scope.level ?? "all")
     );
   }
 
@@ -152,7 +171,8 @@ export function autoApprovalApi(
   }
 
   app.post("/api/studio/auto-approval", (req, res) => {
-    const { enabled, ...scope } = inputSchema.parse(req.body);
+    const { enabled, level, ...where } = inputSchema.parse(req.body);
+    const scope: Scope = { ...where, level: level ?? "safe" };
     if (
       department(store, scope.departmentId).projectId !== scope.projectId ||
       !config.projects.some((project) => project.id === scope.projectId)
@@ -162,13 +182,16 @@ export function autoApprovalApi(
         409,
       );
     const previous = scopes();
-    if (previous.some((value) => sameScope(value, scope)) === enabled) {
+    const current = previous.find((value) => sameScope(value, scope));
+    if (
+      (!enabled && !current) ||
+      (enabled && current && (current.level ?? "all") === scope.level)
+    ) {
       res.json({ autoApprovalScopes: previous });
       return;
     }
-    const updated = enabled
-      ? [...previous, scope]
-      : previous.filter((value) => !sameScope(value, scope));
+    const others = previous.filter((value) => !sameScope(value, scope));
+    const updated = enabled ? [...others, scope] : others;
     store.transaction(() => {
       store.saveSetting(key, updated);
       if (!enabled)
@@ -179,7 +202,7 @@ export function autoApprovalApi(
       store.event(
         null,
         "approval.policy",
-        `Owner turned auto-approval ${enabled ? "on" : "off"} for room ${scope.departmentId} and workspace ${scope.projectId}.`,
+        `Owner turned auto-approval ${enabled ? `on (${scope.level === "safe" ? "local read-only runs only" : "all routine work"})` : "off"} for room ${scope.departmentId} and workspace ${scope.projectId}.`,
       );
     });
     res.json({ autoApprovalScopes: updated });

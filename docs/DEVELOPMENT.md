@@ -6,7 +6,17 @@ For UI development against a running Docker Studio, run `npx vite --config apps/
 
 ## Browser verification
 
-Use a separate checkout, a disposable project library, and a separate Compose project for browser tests. The suite includes tests that submit tasks and modify settings. From the disposable checkout on a Docker Desktop host:
+The browser suite submits tasks and changes settings, so never point it at the Studio you work in. The simplest way is:
+
+```sh
+npm run test:e2e:isolated                                   # whole suite
+npm run test:e2e:isolated -- tests/e2e/studio-create.spec.ts  # one file
+npm run test:e2e:isolated -- --keep                         # leave the stack up to inspect
+```
+
+It builds and starts a throwaway stack with its own Compose project, port, workspace and volumes, runs the suite, then removes everything. Your running Studio and its data are untouched.
+
+To do the same by hand, use a separate checkout, a disposable project library, and a separate Compose project. From the disposable checkout on a Docker Desktop host:
 
 ```sh
 mkdir -p workspace

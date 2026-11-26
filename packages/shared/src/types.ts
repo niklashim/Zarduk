@@ -246,7 +246,12 @@ export interface Snapshot {
   projects: Project[];
   plans?: StudioPlan[];
   managerActivity?: string | null;
-  autoApprovalScopes?: { departmentId: string; projectId: string }[];
+  autoApprovalScopes?: {
+    departmentId: string;
+    projectId: string;
+    /** Missing on scopes saved before levels existed: treat as "all". */
+    level?: "safe" | "all";
+  }[];
 }
 export interface AgentDefinition {
   profileMarkdown?: string;

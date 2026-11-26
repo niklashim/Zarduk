@@ -113,7 +113,12 @@ export function SetupCheck({
       ),
     },
   ];
-  const problems = checks.filter((c) => !c.ok);
+  // Model checks can't run while Ollama is unreachable: don't show them as
+  // passed, just leave them out until it answers.
+  const shown = online
+    ? checks
+    : checks.filter((c) => c.id === "ollama" || c.id === "worker");
+  const problems = shown.filter((c) => !c.ok);
   if (!problems.length) return null;
   return (
     <section className="panel setup-check" aria-label="Setup check">
@@ -126,7 +131,7 @@ export function SetupCheck({
         </button>
       </header>
       <ul>
-        {checks.map((c) => (
+        {shown.map((c) => (
           <li key={c.id} className={c.ok ? "ok" : "todo"}>
             {c.ok ? (
               <CheckCircle2 size={15} aria-label="Done" />

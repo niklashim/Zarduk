@@ -4442,7 +4442,7 @@ select[aria-label="Project tool access"] {
   position: fixed;
   right: 16px;
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  z-index: 40;
+  z-index: 15; /* above the page, below dialogs (20) */
   width: min(420px, calc(100vw - 32px));
   max-height: calc(100vh - 120px);
   overflow: auto;

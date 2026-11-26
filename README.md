@@ -228,11 +228,12 @@ imports, and full-library updates.
 Every profile in the library carries a size tag, because a profile is added to
 each task the agent runs:
 
-| Tag                       | Profile size       | Use it with                                     |
-| ------------------------- | ------------------ | ----------------------------------------------- |
-| **Local · compact**       | up to ~1.5K tokens | Any local model, leaves the most room for files |
-| **Local · 16K**           | ~1.5K–2.5K tokens  | 16K local models                                |
-| **Large · 32K+ or Cloud** | over 2.5K tokens   | Larger local contexts or Cloud                  |
+| Tag                       | Profile size      | Use it with                                     |
+| ------------------------- | ----------------- | ----------------------------------------------- |
+| **Tiny · 4–8K models**    | up to ~150 tokens | Very small models (~0.5B–3B), chat and analysis |
+| **Local · compact**       | ~150–1.5K tokens  | Any local model, leaves the most room for files |
+| **Local · 16K**           | ~1.5K–2.5K tokens | 16K local models                                |
+| **Large · 32K+ or Cloud** | over 2.5K tokens  | Larger local contexts or Cloud                  |
 
 **Local (compact)** holds short profiles written for local models: Project
 Manager, Developer, QA Tester, Code Reviewer, Frontend and Backend Developer,
@@ -242,6 +243,15 @@ long profile to about 15% of the context window (code examples go first).
 It never trims your project’s `AGENTS.md` or attached skills, which take
 precedence over the profile. The Project Manager sees a short summary of each
 agent, not the full profile, so routing stays fast on small models.
+
+**Tiny (very small models)** holds 11 profiles of about 100 tokens each, written
+as a few numbered steps: Tiny Project Manager, Summarizer, Code Explainer,
+Commit & Changelog Writer, Doc Drafter, Test Drafter, Bug Triager, Diff
+Reviewer, Namer, Translator and UI Copywriter. OpenCode's own prompt and tool
+definitions take about 10K tokens, so a model with an 8K or smaller context
+can't run OpenCode tasks whatever the profile size. Tiny models still work for
+Project Manager chat and routing and for the read-only **Ollama analysis**
+execution tool, which sends the task straight to Ollama without tools.
 
 An agent instance belongs to one room and has its own model, permissions, skills,
 and instruction revisions. Open **Instructions & configuration** to edit

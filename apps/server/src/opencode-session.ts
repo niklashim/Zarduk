@@ -200,3 +200,30 @@ export function subscriptionLimit(error: unknown) {
     )
   );
 }
+
+const PAGE = 200; // the most OpenCode returns per request
+/**
+ * A session's whole transcript, oldest first. OpenCode returns it in pages
+ * with a cursor (which already carries the order, so `order` is only sent
+ * with the first request). A run with many tool calls passes one page
+ * quickly; reading only the first page lost its later output and its final
+ * report. `truncated` is true only when the transcript outgrows `maxPages`.
+ */
+export async function sessionMessages(
+  list: (
+    query: string,
+  ) => Promise<{ data?: any[]; cursor?: { next?: string } }>,
+  maxPages = 10,
+) {
+  const messages: any[] = [];
+  let query = `limit=${PAGE}&order=asc`;
+  for (let page = 0; page < maxPages; page++) {
+    const result = await list(query);
+    const data = result.data || [];
+    messages.push(...data);
+    const next = data.length === PAGE ? result.cursor?.next : undefined;
+    if (!next) return { messages, truncated: false };
+    query = `limit=${PAGE}&cursor=${encodeURIComponent(next)}`;
+  }
+  return { messages, truncated: true };
+}

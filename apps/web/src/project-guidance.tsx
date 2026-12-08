@@ -6,6 +6,12 @@ type Guidance = {
   markdown: string;
   digest: string;
   readChars: number;
+  suggestions?: {
+    id: string;
+    text: string;
+    reference?: string;
+    agent?: string;
+  }[];
 };
 
 /**
@@ -46,6 +52,67 @@ export function ProjectGuidance({
         commands to run, things to avoid.
         {!saved.exists && " The file doesn't exist yet; saving creates it."}
       </p>
+      {!!saved.suggestions?.length && (
+        <section className="guidance-suggestions" aria-label="Suggested notes">
+          <h3>Suggested by your agents · {saved.suggestions.length}</h3>
+          <p className="subtle">
+            Things agents learned while working here. Add the ones worth
+            keeping; every agent then reads them before its next task.
+          </p>
+          <ul>
+            {saved.suggestions.map((note) => (
+              <li key={note.id}>
+                <span>
+                  {note.text}
+                  <small className="subtle">
+                    {" "}
+                    {[note.agent, note.reference].filter(Boolean).join(" · ")}
+                  </small>
+                </span>
+                <span className="org-actions">
+                  {(["accept", "dismiss"] as const).map((decision) => (
+                    <button
+                      key={decision}
+                      type="button"
+                      className={
+                        decision === "accept" ? "button primary" : "button"
+                      }
+                      disabled={busy || (decision === "accept" && changed)}
+                      title={
+                        decision === "accept" && changed
+                          ? "Save or discard your own edits first."
+                          : undefined
+                      }
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          const value = await studioRequest<Guidance>(
+                            `/projects/${encodeURIComponent(projectId)}/guidance/suggestions/${note.id}`,
+                            { decision },
+                          );
+                          setSaved(value);
+                          if (!changed) setDraft(value.markdown);
+                          setNotice(
+                            decision === "accept"
+                              ? "Added to AGENTS.md."
+                              : "Dismissed.",
+                          );
+                        } catch (e) {
+                          setNotice((e as Error).message);
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      {decision === "accept" ? "Add to AGENTS.md" : "Dismiss"}
+                    </button>
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <textarea
         aria-label={`AGENTS.md for ${projectName}`}
         value={draft}
@@ -98,6 +165,32 @@ export function ProjectGuidance({
         >
           Discard changes
         </button>
+        {!draft.trim() && (
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            title="Fills in the test, lint and build commands found in the project folder, plus a few short rules. Nothing is saved until you choose Save."
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const value = await studioRequest<{ markdown: string }>(
+                  `/projects/${encodeURIComponent(projectId)}/guidance/draft`,
+                );
+                setDraft(value.markdown);
+                setNotice(
+                  "Drafted from the project's files. Review it, then save.",
+                );
+              } catch (e) {
+                setNotice((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Draft from project files
+          </button>
+        )}
         <button
           type="button"
           className="button"

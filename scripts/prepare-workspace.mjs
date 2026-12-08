@@ -18,7 +18,26 @@ await create(
 );
 await create(
   "AGENTS.md",
-  "# Workspace guidance\n\nFollow the reviewed task scope and preserve existing user changes. Work only in this authorized workspace. Do not read credentials or change permissions. Hosted inference and destructive operations require explicit owner approval. Report actual tool results and verification limits.\n",
+  [
+    "# Workspace guidance",
+    "",
+    "Every agent reads this file before its own role profile. Keep it short and put the most important rules first.",
+    "",
+    "## Commands",
+    "- (Add the commands that test, lint and build your project, for example `npm test`.)",
+    "",
+    "Run the checks that cover your change before you finish, and report the result. If a command is unavailable to you, say so.",
+    "",
+    "## Conventions",
+    "- Read the surrounding code first and match its naming, formatting and patterns.",
+    "- Keep changes small and inside the task. Preserve existing user changes.",
+    "- Report what you actually ran and what you could not verify.",
+    "",
+    "## Don't",
+    "- Don't read or print `.env` files, keys or credentials.",
+    "- Don't commit, push, deploy or delete files unless the task says so.",
+    "",
+  ].join("\n"),
 );
 await create(
   ".gitignore",

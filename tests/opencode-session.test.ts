@@ -3,6 +3,7 @@ import {
   selectSubscriptionModel,
   subscriptionModels,
   sessionFailure,
+  sessionMessages,
   subscriptionLimit,
   documentationUrls,
   executionRules,
@@ -182,4 +183,32 @@ it("falls back only for provider quota and rate limits", () => {
   expect(subscriptionLimit(Error("You've hit your usage limit."))).toBe(true);
   expect(subscriptionLimit({ status: 401 })).toBe(false);
   expect(subscriptionLimit(Error("context length exceeded"))).toBe(false);
+});
+
+it("reads a long session transcript page by page instead of only its start", async () => {
+  const all = Array.from({ length: 450 }, (_, i) => ({ id: `m${i}` }));
+  const queries: string[] = [];
+  const list = async (query: string) => {
+    queries.push(query);
+    const params = new URLSearchParams(query);
+    // Like OpenCode: a cursor replaces `order`, and sending both is an error.
+    if (params.has("cursor") && params.has("order")) throw Error("bad request");
+    const start = Number(params.get("cursor") || 0);
+    return {
+      data: all.slice(start, start + 200),
+      cursor: { next: String(start + 200) },
+    };
+  };
+  const { messages, truncated } = await sessionMessages(list);
+  expect(messages).toHaveLength(450);
+  expect(messages.at(-1)).toEqual({ id: "m449" });
+  expect(truncated).toBe(false);
+  expect(queries).toEqual([
+    "limit=200&order=asc",
+    "limit=200&cursor=200",
+    "limit=200&cursor=400",
+  ]);
+  // Past the page limit the caller is told the transcript is incomplete.
+  expect(await sessionMessages(list, 2)).toMatchObject({ truncated: true });
+  expect((await sessionMessages(async () => ({}))).messages).toEqual([]);
 });

@@ -6,6 +6,10 @@ services:
     init: false
     restart: unless-stopped
     user: node
+    # Docker Desktop provides this name; on Linux it has to be mapped so the
+    # containers can reach Ollama on the host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${STUDIO_PORT:-4310}:4310"
     environment:
@@ -28,6 +32,7 @@ services:
       TASK_TIMEOUT_MS: ${TASK_TIMEOUT_MS:-600000}
       MANAGER_TIMEOUT_MS: ${MANAGER_TIMEOUT_MS:-240000}
       OLLAMA_PIN_CONTEXT: ${OLLAMA_PIN_CONTEXT:-true}
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
       LOCAL_MEMORY_BUDGET_GB: ${LOCAL_MEMORY_BUDGET_GB:-8}
       ROUTER_CONTEXT: ${ROUTER_CONTEXT:-4096}
       CODING_CONTEXT: ${CODING_CONTEXT:-16384}
@@ -60,6 +65,8 @@ services:
       context: .
       target: opencode
     restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       PROJECTS_ROOT: /projects-root
       PROJECTS_SOURCE: ${PROJECTS_ROOT:-..}
@@ -72,6 +79,7 @@ services:
       TASK_TIMEOUT_MS: ${TASK_TIMEOUT_MS:-600000}
       MANAGER_TIMEOUT_MS: ${MANAGER_TIMEOUT_MS:-240000}
       OLLAMA_PIN_CONTEXT: ${OLLAMA_PIN_CONTEXT:-true}
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
       CODING_CONTEXT: ${CODING_CONTEXT:-16384}
       CODING_OUTPUT: ${CODING_OUTPUT:-2048}
       PROJECTS_JSON: '[{"id":"workspace","name":"Workspace","path":"/workspaces/main"}]'

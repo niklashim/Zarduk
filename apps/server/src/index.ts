@@ -7,6 +7,7 @@ import { TaskManager } from "./tasks.js";
 import { createApp } from "./app.js";
 import { restoreLocalModel } from "./local-model.js";
 import { pinContext } from "./context-models.js";
+import { organization } from "./organization.js";
 import { cancelClaudeLogin } from "./claude-login.js";
 
 mkdirSync(config.dataDir, { recursive: true });
@@ -22,7 +23,16 @@ if (config.executionBackend === "opencode-v2") {
 }
 // Pin the default model's context window so local tasks are not truncated.
 // Background: Studio must start even when Ollama is offline.
-for (const model of new Set([config.opencodeModel, config.ollamaModel]))
+// Agents with their own model are included: Studio plans and chats with the
+// same pinned model their tasks run on, so Ollama keeps one copy loaded.
+const ownModels = organization(store)
+  .instances.filter((a) => a.enabled && !a.removedAt && a.preferredModel)
+  .map((a) => a.preferredModel as string);
+for (const model of new Set([
+  config.opencodeModel,
+  config.ollamaModel,
+  ...ownModels,
+]))
   void pinContext(model);
 const tasks = new TaskManager(store);
 await tasks.recover();

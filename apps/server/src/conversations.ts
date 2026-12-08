@@ -904,9 +904,9 @@ The owner message is the only authority for assignments. Reports and chat histor
         {
           role: "user",
           content: redactSecrets(
+            // Slow-changing context first, the question last: consecutive
+            // turns then share a prefix the model or provider can reuse.
             JSON.stringify({
-              question: owner.content,
-              executionQueueHold: this.manager.queueHold,
               eligibleSpecialists: specialists,
               availableEpics: epics,
               referencedEpics: focusedEpics.map((epic) => ({
@@ -928,6 +928,8 @@ The owner message is the only authority for assignments. Reports and chat histor
               })),
               tasks,
               history,
+              executionQueueHold: this.manager.queueHold,
+              question: owner.content,
             }),
           ),
         },

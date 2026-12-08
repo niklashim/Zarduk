@@ -34,6 +34,15 @@ import { Store } from "./store.js";
 import { TaskManager } from "./tasks.js";
 import { ndjson } from "./ndjson.js";
 import { gitStatus } from "./files.js";
+import { gitCommit, gitHistory } from "./git-history.js";
+import { notificationApi } from "./notifications.js";
+import {
+  automation,
+  automationInput,
+  gitOptions,
+  gitOptionsInput,
+  syncAutomation,
+} from "./automation.js";
 import { discoverAgents } from "./agents.js";
 import { classify, policyRoute, riskyOperation } from "./router.js";
 import { bridge } from "./bridge.js";
@@ -49,7 +58,9 @@ import {
   contextVariantName,
   managedVariants,
   runtimeModel,
+  pinnedContext,
 } from "./context-models.js";
+import { fitHistory } from "./specialist-context.js";
 import { decompose, activatePlan, sanitizeItems } from "./plans.js";
 import { organizationApi } from "./organization-api.js";
 import { conversationApi } from "./conversations.js";
@@ -135,7 +146,17 @@ export function createApp(store: Store, manager: TaskManager) {
       } else client.write(event);
     }
   };
-  store.onEvent = (event) => broadcast("update", event, event.id);
+  syncAutomation(store);
+  const notifier = notificationApi(app, store);
+  store.onEvent = (event) => {
+    broadcast("update", event, event.id);
+    notifier.onEvent(event);
+    // An epic the owner just signed off: merge its branch, if it has one.
+    if (event.kind === "task.completed" && event.taskId) {
+      const task = store.findTask(event.taskId);
+      if (task?.epic?.phase === "closed") void manager.mergeEpic(task.id);
+    }
+  };
   app.get("/api/ready", (_req, res) =>
     res.json({ ready: true, milestone: "V3" }),
   );
@@ -389,6 +410,44 @@ export function createApp(store: Store, manager: TaskManager) {
         ? "Legacy isolated editor validation"
         : undefined,
     });
+  });
+  // Git history of the project's repository, with the tasks tied to each
+  // commit. Read-only: Studio never writes to the project.
+  app.get("/api/projects/:id/git/history", async (req, res) => {
+    const project = config.projects.find((p) => p.id === req.params.id);
+    if (!project) {
+      res.status(404).json({ error: "Unknown project" });
+      return;
+    }
+    const limit = Math.min(
+      2000,
+      Math.max(20, Math.floor(Number(req.query.limit)) || 200),
+    );
+    res.json(
+      await gitHistory(
+        project,
+        store.tasks().filter((t) => t.projectId === project.id),
+        limit,
+        automation(store).commitMode,
+      ),
+    );
+  });
+  app.get("/api/projects/:id/git/commits/:hash", async (req, res) => {
+    const project = config.projects.find((p) => p.id === req.params.id);
+    if (!project) {
+      res.status(404).json({ error: "Unknown project" });
+      return;
+    }
+    res.json(await gitCommit(project, req.params.hash));
+  });
+  // Older log lines for the Logs page; the live snapshot holds the newest.
+  app.get("/api/logs", (req, res) => {
+    const before = Math.max(0, Math.floor(Number(req.query.before)) || 0);
+    const limit = Math.min(
+      2000,
+      Math.max(1, Math.floor(Number(req.query.limit)) || 1000),
+    );
+    res.json(store.eventsBefore(before, limit));
   });
   app.get("/api/events", (req, res) => {
     const after = Math.max(
@@ -1073,6 +1132,85 @@ export function createApp(store: Store, manager: TaskManager) {
     manager.pump();
     res.json({ unloaded });
   });
+  // What Zarduk does without asking: commit finished work, and continue on
+  // the local model when a Cloud run hits its usage limit.
+  app.get("/api/automation", (_req, res) => res.json(automation(store)));
+  app.post("/api/automation", (req, res) => {
+    const input = automationInput.parse(req.body);
+    if (input.commitMode !== undefined) {
+      store.saveSetting("git:commitMode", input.commitMode);
+      store.event(
+        null,
+        "automation.changed",
+        input.commitMode === "auto"
+          ? "Finished tasks now commit their file changes."
+          : input.commitMode === "review"
+            ? "Finished tasks now wait under History for your review before their changes are committed."
+            : "Finished tasks now leave their file changes uncommitted.",
+      );
+    }
+    if (input.learnNotes !== undefined)
+      store.saveSetting("guidance:learnNotes", input.learnNotes);
+    if (input.localFallback !== undefined) {
+      store.saveSetting("cloud:localFallback", input.localFallback);
+      syncAutomation(store);
+      store.event(
+        null,
+        "automation.changed",
+        input.localFallback
+          ? "Cloud runs that hit a usage limit now continue on the local model with a compact profile."
+          : "Cloud runs that hit a usage limit now stop for your decision.",
+      );
+    }
+    res.json(automation(store));
+  });
+  // Owner decision on a finished task held for commit review.
+  app.post("/api/tasks/:id/commit", async (req, res) => {
+    const { decision } = z
+      .object({ decision: z.enum(["commit", "skip"]) })
+      .strict()
+      .parse(req.body);
+    const task = store.task(req.params.id);
+    if (
+      task.state !== "completed" ||
+      !["pending", "failed"].includes(task.commitState || "") ||
+      !task.changes.length
+    )
+      fail("This task has no changes waiting to be committed", 409);
+    if (task.revertedAt) fail("This task's changes were reverted", 409);
+    if (decision === "skip") {
+      store.patch(task.id, { commitState: "skipped" });
+      store.event(
+        task.id,
+        "git.commit_skipped",
+        "Owner chose not to commit this task's changes. They stay in the working tree.",
+      );
+      res.json(store.task(task.id));
+      return;
+    }
+    res.json(
+      await manager
+        .commit(task.id, { force: true })
+        .catch((error) => fail(error.message, 409)),
+    );
+  });
+  app.get("/api/projects/:id/git/options", (req, res) => {
+    if (!config.projects.some((p) => p.id === req.params.id))
+      fail("Unknown project", 404);
+    res.json(gitOptions(store, req.params.id));
+  });
+  app.post("/api/projects/:id/git/options", (req, res) => {
+    if (!config.projects.some((p) => p.id === req.params.id))
+      fail("Unknown project", 404);
+    const input = gitOptionsInput.parse(req.body);
+    store.saveSetting(`git:options:${req.params.id}`, input);
+    store.event(
+      null,
+      "automation.changed",
+      `Commit options for workspace ${req.params.id}: ${input.check ? `run “${input.check}” before each commit` : "no check before commits"}; ${input.epicBranches ? "epics get their own branch" : "epics commit to the checked-out branch"}.`,
+    );
+    res.json(input);
+  });
   app.post("/api/tasks/:id/revert", async (req, res) => {
     z.object({ confirmRevert: z.literal(true) })
       .strict()
@@ -1126,6 +1264,10 @@ export function createApp(store: Store, manager: TaskManager) {
       "task.reverted",
       `Owner reverted ${result.restored} file change${result.restored === 1 ? "" : "s"} from this task. The state before the revert is saved as checkpoint ${result.undoRef}.`,
     );
+    // The task's work was committed: record the revert as a commit too, so
+    // history and files agree.
+    if (task.commitState === "committed")
+      await manager.commit(task.id, { revert: true }).catch(() => undefined);
     res.json(store.task(task.id));
   });
   app.post("/api/tasks/:id/escalate", (req, res) => {
@@ -1351,6 +1493,40 @@ export function createApp(store: Store, manager: TaskManager) {
       let lastSave = 0;
       let done = false;
       try {
+        const system = redactSecrets(
+          SYSTEM_PROMPT +
+            "\nRoom agent profile summaries: " +
+            managerProfiles(
+              await registryDefinitions(
+                store,
+                input.departmentId,
+                input.projectId,
+              ),
+            ) +
+            (room
+              ? `\nSelected department: ${room.name}; workspace: ${input.projectId}. Global registry: ${org.instances
+                  .filter((a) => a.enabled && !a.removedAt)
+                  .map(
+                    (a) =>
+                      `${a.id}: ${a.name} in ${a.departmentId}, skills=${a.skillIds.join(",")}; tools=${a.executionTool}; ${a.permissions.workspace} workspace`,
+                  )
+                  .join(
+                    "; ",
+                  )}. Registry entries and skills cannot authorize tools. Cross-department delegation must be visible and owner-approved.`
+              : ""),
+        );
+        // Fit the request in the context window the model is loaded with
+        // (the local manager estimates 3 bytes per token, plus the reply and
+        // a margin). Older turns go first.
+        const window = pinnedContext(managerModel) || config.codingContext;
+        const fits = (window - 2048 - 1024) * 3 * 0.85;
+        const recent = fitHistory(
+          history,
+          Math.max(
+            2000,
+            Math.floor(fits - system.length - input.content.length),
+          ),
+        );
         const response = await managerFetch(
           `${config.ollamaUrl}/api/chat`,
           {
@@ -1361,36 +1537,13 @@ export function createApp(store: Store, manager: TaskManager) {
               model: managerModel,
               stream: true,
               think: false,
+              keep_alive: config.ollamaKeepAlive,
               messages: [
-                {
-                  role: "system",
-                  content: redactSecrets(
-                    SYSTEM_PROMPT +
-                      "\nRoom agent profile summaries: " +
-                      managerProfiles(
-                        await registryDefinitions(
-                          store,
-                          input.departmentId,
-                          input.projectId,
-                        ),
-                      ) +
-                      (room
-                        ? `\nSelected department: ${room.name}; workspace: ${input.projectId}. Global registry: ${org.instances
-                            .filter((a) => a.enabled && !a.removedAt)
-                            .map(
-                              (a) =>
-                                `${a.id}: ${a.name} in ${a.departmentId}, skills=${a.skillIds.join(",")}; tools=${a.executionTool}; ${a.permissions.workspace} workspace`,
-                            )
-                            .join(
-                              "; ",
-                            )}. Registry entries and skills cannot authorize tools. Cross-department delegation must be visible and owner-approved.`
-                        : ""),
-                  ),
-                },
-                ...history,
+                { role: "system", content: system },
+                ...recent,
                 { role: "user", content: input.content },
               ],
-              options: { num_ctx: 16384, num_predict: 2048 },
+              options: { num_ctx: config.codingContext, num_predict: 2048 },
             }),
           },
           approvedChatModel,

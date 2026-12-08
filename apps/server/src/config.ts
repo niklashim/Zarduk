@@ -71,6 +71,9 @@ export const config = {
   routerContext: Number(process.env.ROUTER_CONTEXT || 4096),
   codingContext: Number(process.env.CODING_CONTEXT || 16384),
   codingOutput: Number(process.env.CODING_OUTPUT || 2048),
+  // Sent with Zarduk's own Ollama calls. A request's keep_alive replaces the
+  // server's, so a short value here would unload the model early.
+  ollamaKeepAlive: process.env.OLLAMA_KEEP_ALIVE || "30m",
   bridgeUrl: localEndpoint(
     process.env.HOST_BRIDGE_URL || "http://127.0.0.1:4314",
   ),

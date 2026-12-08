@@ -382,6 +382,10 @@ export class Store {
         | "checkpointRef"
         | "revertedAt"
         | "revertUndoRef"
+        | "commitHash"
+        | "commitState"
+        | "commitCheck"
+        | "revertCommitHash"
         | "approvedAt"
         | "retryCount"
         | "parentTaskId"
@@ -431,7 +435,10 @@ export class Store {
       .run(JSON.stringify(task), id);
     return task;
   }
-  queueLocalFallback(id: string) {
+  queueLocalFallback(
+    id: string,
+    options: { assignment?: Task["assignment"]; resumed?: boolean } = {},
+  ) {
     return this.transaction(() => {
       const task = this.task(id);
       if (
@@ -449,6 +456,8 @@ export class Store {
         model,
         executionTool: "opencode",
         localFallbackRunId: randomUUID(),
+        ...(options.assignment ? { assignment: options.assignment } : {}),
+        ...(options.resumed ? { resumedAfterCloudLimit: true } : {}),
         sessionId: null,
         pid: null,
         exitCode: null,
@@ -534,6 +543,27 @@ export class Store {
     };
     this.onEvent?.(event);
     return event;
+  }
+  /** Events older than `before` (all of them when 0), oldest first. */
+  eventsBefore(before: number, limit = 1000): StudioEvent[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM events WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT ?",
+      )
+      .all(before, before, limit) as {
+      id: number;
+      task_id: string | null;
+      kind: string;
+      message: string;
+      created_at: string;
+    }[];
+    return rows.reverse().map((r) => ({
+      id: r.id,
+      taskId: r.task_id,
+      kind: r.kind,
+      message: r.message,
+      createdAt: r.created_at,
+    }));
   }
   events(after = 0, taskId?: string, limit = 500): StudioEvent[] {
     const rows = taskId

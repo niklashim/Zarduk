@@ -4810,3 +4810,68 @@ select[aria-label="Project tool access"] {
 .queue-notice p {
   margin: 0 0 6px;
 }
+
+.notify-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 6px 0;
+}
+.notify-topics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.notify-topics label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.notify-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.notify-form input,
+.notify-form select,
+.git-options input[type="text"] {
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+}
+.notify-form input {
+  flex: 1 1 200px;
+}
+
+.guidance-suggestions {
+  border: 1px solid var(--purple);
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.guidance-suggestions h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.guidance-suggestions ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.guidance-suggestions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}

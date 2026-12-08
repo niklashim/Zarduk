@@ -22,9 +22,14 @@ export function devModel(store: Store, projectId: string, devId: string) {
     ) || (devId === "dev_manager" ? config.ollamaModel : config.opencodeModel)
   );
 }
+/** Ollama lists an untagged model as `name:latest`; both names are the same model. */
+export const sameModel = (a: string, b: string) =>
+  a === b || a === `${b}:latest` || `${a}:latest` === b;
+export const hasModel = (installed: string[], model: string) =>
+  installed.some((name) => sameModel(name, model));
 export async function requireModel(model: string) {
   const models = await installedModels();
-  if (!models.includes(model))
+  if (!hasModel(models, model))
     throw Object.assign(
       new Error(
         `Local model '${model}' is not installed. Select an installed model; no download/fallback was attempted.`,
@@ -34,8 +39,6 @@ export async function requireModel(model: string) {
 }
 
 export type ContextCheck = NonNullable<Health["ollama"]["context"]>;
-const sameModel = (a: string, b: string) =>
-  a === b || a === `${b}:latest` || `${a}:latest` === b;
 /**
  * OpenCode reaches Ollama through its OpenAI-compatible /v1 endpoint, which
  * ignores `num_ctx`. Unless the Modelfile pins one, the model loads with the

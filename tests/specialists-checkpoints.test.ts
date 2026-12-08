@@ -63,6 +63,22 @@ it("uses execution location for routing even when complex files are local", () =
   expect(
     enforceRoute("local", "Write five dialogue descriptions"),
   ).toMatchObject({ provider: "local", override: false });
+  // Web-app navigation and the word "procedural" are ordinary local work.
+  for (const prompt of [
+    "Fix the navigation bar on mobile",
+    "Implement keyboard navigation for the menu",
+    "Rewrite this procedural code as small functions",
+  ])
+    expect(enforceRoute("local", prompt)).toMatchObject({
+      provider: "local",
+      override: false,
+    });
+  for (const prompt of [
+    "Implement navigation",
+    "Build enemy pathfinding",
+    "Create procedural terrain generation",
+  ])
+    expect(enforceRoute("local", prompt)).toMatchObject({ provider: "cloud" });
 });
 it("creates real Git checkpoint refs without changing HEAD, staging or dirty content", async () => {
   const root = await temp();

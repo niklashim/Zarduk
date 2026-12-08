@@ -7,7 +7,19 @@ import { StudioEpics } from "./studio-epics.js";
 import type { RoutingDecision } from "../../../packages/shared/src/types.js";
 import { createStudio } from "./studios.js";
 import { suggestTeamFor } from "./team-suggestions.js";
-import { GUIDANCE_READ_CHARS, readGuidance } from "./project-guidance.js";
+import { pinContext } from "./context-models.js";
+import { decideNote, suggestions, withNote } from "./project-notes.js";
+import {
+  listDocs,
+  listFolder,
+  readDocImage,
+  readFileText,
+} from "./project-docs.js";
+import {
+  GUIDANCE_READ_CHARS,
+  draftGuidance,
+  readGuidance,
+} from "./project-guidance.js";
 import { swapTarget } from "../../../packages/shared/src/profile-swaps.js";
 import { instructionHistory } from "./instructions.js";
 import {
@@ -29,11 +41,14 @@ import {
   type Organization,
 } from "../../../packages/shared/src/organization.js";
 import { taskInput } from "../../../packages/shared/src/types.js";
-import { containsSecrets } from "../../../packages/shared/src/secrets.js";
+import {
+  containsSecrets,
+  redactSecrets,
+} from "../../../packages/shared/src/secrets.js";
 import { gateway } from "./opencode-v2.js";
 import { hostFolderRoutes } from "./host-folders-api.js";
 import { config } from "./config.js";
-import { requireModel, installedModels } from "./models.js";
+import { requireModel, installedModels, hasModel } from "./models.js";
 import {
   organization,
   seedOrganization,
@@ -156,7 +171,149 @@ export function organizationApi(
     res.json({
       ...(await readGuidance(project)),
       readChars: GUIDANCE_READ_CHARS,
+      suggestions: suggestions(store, project.id),
     });
+  });
+  // Owner decision on a project note an agent suggested. Accepting adds the
+  // line to AGENTS.md; agents can never edit that file themselves.
+  app.post("/api/projects/:id/guidance/suggestions/:note", async (req, res) => {
+    const { decision } = z
+      .object({ decision: z.enum(["accept", "dismiss"]) })
+      .strict()
+      .parse(req.body);
+    const project =
+      config.projects.find((p) => p.id === req.params.id) ||
+      fail("Unknown project", 404);
+    const note =
+      suggestions(store, project.id).find((s) => s.id === req.params.note) ||
+      fail("This suggestion is no longer waiting", 404);
+    if (decision === "accept") {
+      const current = await readGuidance(project);
+      await manager.worker("/projects/guidance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: project.id,
+          markdown: withNote(current.markdown, note.text),
+          expectedDigest: current.digest,
+        }),
+      });
+      store.event(
+        note.taskId,
+        "project.guidance_updated",
+        `Owner added a project note to AGENTS.md: ${note.text}`,
+      );
+    }
+    decideNote(store, project.id, note.id);
+    res.json({
+      ...(await readGuidance(project)),
+      readChars: GUIDANCE_READ_CHARS,
+      suggestions: suggestions(store, project.id),
+    });
+  });
+  // The Files page: browse the project, read documents and edit files.
+  const projectOf = (id: string) =>
+    config.projects.find((p) => p.id === id) || fail("Unknown project", 404);
+  app.get("/api/projects/:id/docs", async (req, res) =>
+    res.json(await listDocs(projectOf(req.params.id))),
+  );
+  app.get("/api/projects/:id/files", async (req, res) =>
+    res.json(
+      await listFolder(projectOf(req.params.id), String(req.query.dir || "")),
+    ),
+  );
+  app.get("/api/projects/:id/files/content", async (req, res) =>
+    res.json(
+      await readFileText(
+        projectOf(req.params.id),
+        String(req.query.path || ""),
+      ),
+    ),
+  );
+  app.get("/api/projects/:id/files/image", async (req, res) => {
+    const image = await readDocImage(
+      projectOf(req.params.id),
+      String(req.query.path || ""),
+    );
+    // Project files are untrusted: an SVG opened directly must not run scripts.
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.setHeader("Cache-Control", "private, max-age=60");
+    res.type(image.type).send(image.data);
+  });
+  // Pass the worker's own reason and status on (changed file, busy project).
+  const ownerFile = (route: string, body: unknown) =>
+    manager
+      .worker(route, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+      .catch((error: Error) => {
+        const [, status, text] =
+          error.message.match(/^Worker (\d+): ([\s\S]*)$/) || [];
+        let reason = error.message;
+        try {
+          reason = JSON.parse(text).error || reason;
+        } catch {
+          /* not a JSON answer */
+        }
+        return fail(reason, Number(status) || 502);
+      });
+  app.post("/api/projects/:id/files/op", async (req, res) => {
+    const input = z
+      .object({
+        op: z.enum(["create", "rename", "delete"]),
+        path: z.string().trim().min(1).max(1000),
+        to: z.string().trim().min(1).max(1000).optional(),
+      })
+      .strict()
+      .parse(req.body);
+    const project = projectOf(req.params.id);
+    const response = await ownerFile("/projects/file-op", {
+      projectId: project.id,
+      ...input,
+    });
+    const result = (await response.json()) as { path: string };
+    store.event(
+      null,
+      "files.owner_edit",
+      input.op === "create"
+        ? `Owner created ${result.path} in workspace ${project.id}.`
+        : input.op === "delete"
+          ? `Owner deleted ${input.path} in workspace ${project.id}.`
+          : `Owner renamed ${input.path} to ${result.path} in workspace ${project.id}.`,
+    );
+    res.json(result);
+  });
+  app.post("/api/projects/:id/files/content", async (req, res) => {
+    const input = z
+      .object({
+        path: z.string().min(1).max(1000),
+        text: z.string().max(1100000),
+        expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .strict()
+      .parse(req.body);
+    const project = projectOf(req.params.id);
+    const response = await ownerFile("/projects/file", {
+      projectId: project.id,
+      ...input,
+    });
+    store.event(
+      null,
+      "files.owner_edit",
+      `Owner edited ${input.path} in workspace ${project.id}.`,
+    );
+    res.json(await response.json());
+  });
+  // A starter AGENTS.md from the project's own files (commands that exist,
+  // a few short rules). Nothing is saved until the owner reviews it.
+  app.get("/api/projects/:id/guidance/draft", async (req, res) => {
+    const project =
+      config.projects.find((p) => p.id === req.params.id) ||
+      fail("Unknown project", 404);
+    const draft = await draftGuidance(project);
+    res.json({ markdown: redactSecrets(draft.markdown) });
   });
   app.post("/api/projects/:id/guidance", async (req, res) => {
     const input = z
@@ -397,8 +554,13 @@ export function organizationApi(
       .strict()
       .parse(req.body);
     if (input.instance.id !== old.id) fail("Stable instance ID cannot change");
-    if (input.instance.preferredModel)
+    if (input.instance.preferredModel) {
       await requireModel(input.instance.preferredModel);
+      // Studio's own calls for this agent (planning, manager chat) then use
+      // the same context-pinned model as its task runs, so Ollama does not
+      // reload the model between planning and execution.
+      void pinContext(input.instance.preferredModel);
+    }
     res.json(saveInstance(store, input.instance, input.approveWorkspaceEdits));
   });
   // Swap an agent between its compact local edition and its full library
@@ -614,7 +776,8 @@ export function organizationApi(
           input.executionMode === "codex" ||
           (input.executionMode === "auto" && a.preferredProvider === "cloud") ||
           a.executionTool === "godot" ||
-          installed.includes(
+          hasModel(
+            installed,
             a.preferredModel ||
               (isCoordinator(d) ? config.ollamaModel : config.opencodeModel),
           )) &&

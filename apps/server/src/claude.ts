@@ -4,7 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { fail } from "./organization.js";
 
-export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
+// The only Claude call is a short brief rewrite, so the small model is enough.
+// ANTHROPIC_MODEL overrides it.
+export const DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5";
 
 /**
  * Where `ant auth login` keeps profiles. The SDK reads the same directory, so

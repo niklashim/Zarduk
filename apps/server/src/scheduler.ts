@@ -7,6 +7,7 @@ import {
   mayChangeWorkspace,
 } from "../../../packages/shared/src/organization.js";
 import { contextVariantName, runtimeModel } from "./context-models.js";
+import { sameModel } from "./models.js";
 // Memory local models may use at once. `npm run doctor -- --apply` writes a
 // value sized to this computer; 8 GB is the fallback.
 const budgetGb = Number(process.env.LOCAL_MEMORY_BUDGET_GB);
@@ -151,7 +152,7 @@ export async function admission(
   } catch {
     return "Waiting for shared Ollama service; no fallback attempted";
   }
-  const model = r.models.find((m) => m.name === task.model);
+  const model = r.models.find((m) => sameModel(m.name, task.model));
   if (!model)
     return `Waiting: local model ${task.model} is unavailable; no download attempted`;
   // Runs use the context-pinned variant, which shares the base model's

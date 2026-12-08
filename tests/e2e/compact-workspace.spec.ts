@@ -55,6 +55,8 @@ test("Studio filters current work and keeps workflow help on demand; Tasks shows
     "Room Chat",
     "Agents",
     "Tasks",
+    "History",
+    "Files & Editor",
     "Logs",
     "Settings & Connectors",
   ]);

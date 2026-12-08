@@ -1,5 +1,14 @@
 import { managerSelection } from "./manager-policy.js";
 import { runtimeModel } from "./context-models.js";
+import { config } from "./config.js";
+import { ndjson } from "./ndjson.js";
+
+// Model details change only when a model is recreated, so one lookup serves a
+// minute of manager calls. Keyed by fetcher so tests stay isolated.
+const shown = new WeakMap<
+  typeof fetch,
+  Map<string, { at: number; details: any }>
+>();
 
 export async function generateManager(input: {
   models: any[];
@@ -104,6 +113,8 @@ export async function ollamaManager(
     format?: Record<string, unknown>;
     signal: AbortSignal;
     context: number;
+    /** Receive the reply as it is generated (plain-text replies only). */
+    onText?: (delta: string) => void;
   },
   fetcher: typeof fetch = fetch,
 ) {
@@ -123,14 +134,22 @@ export async function ollamaManager(
     throw Error(
       "Room instructions exceed the 65,536-token local manager context limit; shorten profiles or use a smaller team",
     );
-  const info = await fetcher(input.url + "/api/show", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model }),
-    signal: AbortSignal.any([input.signal, AbortSignal.timeout(5000)]),
-  });
-  if (!info.ok) throw Error(`Ollama model unavailable (HTTP ${info.status})`);
-  const details = await info.json();
+  let cache = shown.get(fetcher);
+  if (!cache) shown.set(fetcher, (cache = new Map()));
+  const cacheKey = `${input.url}/${model}`;
+  let entry = cache.get(cacheKey);
+  if (!entry || Date.now() - entry.at > 60000) {
+    const info = await fetcher(input.url + "/api/show", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model }),
+      signal: AbortSignal.any([input.signal, AbortSignal.timeout(5000)]),
+    });
+    if (!info.ok) throw Error(`Ollama model unavailable (HTTP ${info.status})`);
+    entry = { at: Date.now(), details: await info.json() };
+    cache.set(cacheKey, entry);
+  }
+  const details = entry.details;
   const configuredContext =
     typeof details.parameters === "string"
       ? Number(details.parameters.match(/\bnum_ctx\s+(\d+)/)?.[1])
@@ -154,9 +173,9 @@ export async function ollamaManager(
     ]),
     body: JSON.stringify({
       model,
-      stream: false,
+      stream: !!input.onText,
       think: false,
-      keep_alive: "10m",
+      keep_alive: config.ollamaKeepAlive,
       ...(input.format ? { format: input.format } : {}),
       messages: input.messages?.length
         ? input.messages
@@ -165,7 +184,21 @@ export async function ollamaManager(
     }),
   });
   if (!response.ok) throw Error(`Ollama HTTP ${response.status}`);
-  const data = await response.json();
+  let data: any;
+  if (input.onText) {
+    if (!response.body) throw Error("Ollama returned no stream");
+    let text = "";
+    for await (const chunk of ndjson(response.body)) {
+      if (chunk.error) throw Error(chunk.error);
+      const delta = chunk.message?.content || "";
+      if (delta) {
+        text += delta;
+        input.onText(delta);
+      }
+      if (chunk.done) data = { ...chunk, message: { content: text } };
+    }
+    if (!data) throw Error("Ollama response was incomplete");
+  } else data = await response.json();
   if (data.error) throw Error(data.error);
   if (data.done_reason === "length" && input.maxOutputTokens)
     throw Error(

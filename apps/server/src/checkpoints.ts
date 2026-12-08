@@ -128,3 +128,175 @@ export async function restoreCheckpoint(
   }
   return { restored: targets.length, undoRef: safety.ref };
 }
+
+const BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,118}[A-Za-z0-9]$/;
+
+function ownerGit(directory: string, author = "Zarduk") {
+  const name = author.replace(/[<>\n\r]/g, "").trim() || "Zarduk agent";
+  return (args: string[]) =>
+    exec(
+      "git",
+      ["-c", "core.hooksPath=/dev/null", "-c", "safe.directory=*", ...args],
+      {
+        cwd: directory,
+        timeout: 120000,
+        maxBuffer: 8 * 1024 * 1024,
+        env: {
+          ...process.env,
+          LC_ALL: "C",
+          GIT_AUTHOR_NAME: name,
+          GIT_AUTHOR_EMAIL: "agent@zarduk.local",
+          GIT_COMMITTER_NAME: "Zarduk",
+          GIT_COMMITTER_EMAIL: "studio@zarduk.local",
+        },
+      },
+    );
+}
+
+/**
+ * Run the owner's check command (tests, lint) in the project before a commit.
+ * It runs with a minimal environment: the worker's own variables are not
+ * passed on.
+ */
+export async function runCheck(directory: string, command: string) {
+  try {
+    const { stdout, stderr } = await exec("sh", ["-c", command], {
+      cwd: directory,
+      timeout: 600000,
+      maxBuffer: 16 * 1024 * 1024,
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        CI: "1",
+        LC_ALL: "C",
+      },
+    });
+    return { passed: true, output: (stdout + stderr).slice(-4000) };
+  } catch (error) {
+    const e = error as { stdout?: string; stderr?: string; message: string };
+    return {
+      passed: false,
+      output: ((e.stdout || "") + (e.stderr || "") || e.message).slice(-4000),
+    };
+  }
+}
+
+/**
+ * Commit exactly the listed paths (a finished task's changes). Anything else
+ * in the working tree, staged or not, is left as it is. Returns the new
+ * commit, or null when those paths hold nothing to commit or the check failed.
+ * - `check`: a command that must succeed first (the owner's tests or lint).
+ * - `branch`: commit there instead of the checked-out branch; it is created
+ *   from the current commit when missing, and `base` reports where it started.
+ * Repository hooks are not run.
+ */
+export async function commitChanges(
+  project: Project,
+  paths: string[],
+  input: { message: string; author: string; check?: string; branch?: string },
+) {
+  const directory = await realpath(project.path);
+  for (const file of paths) {
+    const full = path.resolve(directory, file);
+    if (!full.startsWith(directory + path.sep))
+      throw new Error(`Path outside the project: ${file}`);
+  }
+  if (input.branch && !BRANCH.test(input.branch))
+    throw new Error("Unsupported branch name");
+  const check = input.check?.trim()
+    ? await runCheck(directory, input.check.trim())
+    : undefined;
+  if (check && !check.passed)
+    return {
+      commit: null,
+      files: 0,
+      check,
+      branch: input.branch,
+      base: undefined as string | undefined,
+    };
+  const run = ownerGit(directory, input.author);
+  let base: string | undefined;
+  if (input.branch) {
+    const current = (await run(["branch", "--show-current"])).stdout.trim();
+    if (current !== input.branch) {
+      const exists = await run([
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        `refs/heads/${input.branch}`,
+      ]).then(
+        () => true,
+        () => false,
+      );
+      // Uncommitted changes travel with the switch; Git refuses when they
+      // would be overwritten, and then nothing has changed.
+      await run(
+        exists
+          ? ["checkout", "-q", input.branch]
+          : ["checkout", "-q", "-b", input.branch],
+      );
+      if (!exists) base = current || undefined;
+    }
+  }
+  // Stage each path by itself: an ignored file, or one that was added and
+  // removed again, must not stop the others from being committed.
+  const staged: string[] = [];
+  for (const file of paths) {
+    try {
+      await run(["add", "-A", "--", file]);
+      staged.push(file);
+    } catch {
+      /* ignored by .gitignore or no longer present anywhere */
+    }
+  }
+  const nothing = { commit: null, files: 0, check, branch: input.branch, base };
+  if (!staged.length) return nothing;
+  // Only paths that differ from the last commit can be named to `commit`.
+  let changed: string[];
+  try {
+    const { stdout } = await run([
+      "diff",
+      "--cached",
+      "--name-only",
+      "-z",
+      "--relative",
+      "--",
+      ...staged,
+    ]);
+    changed = stdout.split("\0").filter(Boolean);
+  } catch {
+    changed = staged;
+  }
+  if (!changed.length) return nothing;
+  await run(["commit", "-q", "--only", "-m", input.message, "--", ...changed]);
+  const commit = (await run(["rev-parse", "HEAD"])).stdout.trim();
+  return { ...nothing, commit, files: changed.length };
+}
+
+/**
+ * Merge a finished epic's branch into the branch it started from, with a
+ * merge commit, and leave that branch checked out. On a conflict the merge is
+ * undone and the epic branch is checked out again, so nothing is half done.
+ */
+export async function mergeBranch(
+  project: Project,
+  input: { branch: string; base: string; message: string },
+) {
+  if (!BRANCH.test(input.branch) || !BRANCH.test(input.base))
+    throw new Error("Unsupported branch name");
+  const directory = await realpath(project.path);
+  const run = ownerGit(directory);
+  const before = (await run(["branch", "--show-current"])).stdout.trim();
+  await run(["checkout", "-q", input.base]);
+  try {
+    await run(["merge", "-q", "--no-ff", "-m", input.message, input.branch]);
+  } catch (error) {
+    await run(["merge", "--abort"]).catch(() => undefined);
+    if (before && before !== input.base)
+      await run(["checkout", "-q", before]).catch(() => undefined);
+    throw new Error(
+      `Could not merge ${input.branch} into ${input.base}: ${String((error as { stderr?: string }).stderr || (error as Error).message).slice(0, 500)}`,
+    );
+  }
+  return { commit: (await run(["rev-parse", "HEAD"])).stdout.trim() };
+}

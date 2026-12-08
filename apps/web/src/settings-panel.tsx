@@ -1,4 +1,114 @@
+import { useEffect, useState } from "react";
+import { studioRequest } from "./director.js";
+import { NotificationTargets } from "./notification-targets.js";
 import { themes, usePreference, type AgentScope } from "./preferences.js";
+
+type Automation = {
+  commitMode: "auto" | "review" | "off";
+  localFallback: boolean;
+  learnNotes: boolean;
+};
+const commitModes: {
+  id: Automation["commitMode"];
+  name: string;
+  text: string;
+}[] = [
+  {
+    id: "auto",
+    name: "Commit when a task finishes",
+    text: "Agents keep working without waiting for you. Each commit names its task, so History shows what was done.",
+  },
+  {
+    id: "review",
+    name: "Hold for my review",
+    text: "Finished changes wait under History until you commit them.",
+  },
+  {
+    id: "off",
+    name: "Don't commit",
+    text: "Changes stay in the working tree for you to commit yourself.",
+  },
+];
+
+/** Saved in Studio (not per browser): they change what runs without you. */
+function AutomationSettings() {
+  const [value, setValue] = useState<Automation>();
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    void studioRequest<Automation>("/automation")
+      .then(setValue)
+      .catch((e) => setNotice((e as Error).message));
+  }, []);
+  const save = (change: Partial<Automation>) =>
+    void studioRequest<Automation>("/automation", change)
+      .then((saved) => {
+        setValue(saved);
+        setNotice("");
+      })
+      .catch((e) => setNotice((e as Error).message));
+  return (
+    <fieldset>
+      <legend>Working without you</legend>
+      {!value && <p className="subtle">{notice || "Loading…"}</p>}
+      {value && (
+        <>
+          <label className="scope-option">
+            <input
+              type="checkbox"
+              checked={value.localFallback}
+              onChange={(e) => save({ localFallback: e.target.checked })}
+            />
+            <span>
+              <strong>Continue on the local model when Cloud runs out</strong>
+              <small>
+                When a Cloud task hits its usage limit, it carries on with your
+                local model. Agents with a large profile use their compact local
+                edition for that run. Off: the task stops and waits for you.
+              </small>
+            </span>
+          </label>
+          <label className="scope-option">
+            <input
+              type="checkbox"
+              checked={value.learnNotes}
+              onChange={(e) => save({ learnNotes: e.target.checked })}
+            />
+            <span>
+              <strong>Let agents suggest project notes</strong>
+              <small>
+                Agents may end a report with a lasting fact about the project,
+                such as a command that works. You decide under Project guidance
+                which ones go into AGENTS.md.
+              </small>
+            </span>
+          </label>
+          <div className="scope-options">
+            {commitModes.map((mode) => (
+              <label key={mode.id} className="scope-option">
+                <input
+                  type="radio"
+                  name="commit-mode"
+                  value={mode.id}
+                  checked={value.commitMode === mode.id}
+                  onChange={() => save({ commitMode: mode.id })}
+                />
+                <span>
+                  <strong>{mode.name}</strong>
+                  <small>{mode.text}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="subtle">
+            Commits include only the files a task changed, on the branch that is
+            checked out. Nothing is pushed.
+          </p>
+          {notice && <p className="error-text">{notice}</p>}
+        </>
+      )}
+    </fieldset>
+  );
+}
 
 const scopes: { id: AgentScope; name: string; description: string }[] = [
   {
@@ -80,6 +190,8 @@ export function SettingsPanel() {
           Saved in this browser.
         </p>
       </fieldset>
+      <AutomationSettings />
+      <NotificationTargets />
       <fieldset>
         <legend>Notifications</legend>
         <label className="scope-option">

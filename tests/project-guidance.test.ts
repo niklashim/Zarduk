@@ -9,9 +9,12 @@ import {
 import os from "node:os";
 import path from "node:path";
 import {
+  draftGuidance,
+  draftGuidanceFrom,
   readGuidance,
   writeGuidance,
 } from "../apps/server/src/project-guidance.js";
+import { containsSecrets } from "../packages/shared/src/secrets.js";
 
 it("creates and updates AGENTS.md without overwriting edits made elsewhere", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "zarduk-guidance-"));
@@ -74,4 +77,50 @@ it("saves in place when the folder doesn't allow creating files", async () => {
     chmodSync(dir, 0o755);
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+it("drafts a starter AGENTS.md from the commands the project really has", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "zarduk-guidance-"));
+  writeFileSync(
+    path.join(dir, "package.json"),
+    JSON.stringify({
+      scripts: { test: "vitest run", lint: "eslint .", dev: "vite" },
+    }),
+  );
+  writeFileSync(path.join(dir, "pnpm-lock.yaml"), "");
+  writeFileSync(path.join(dir, "tsconfig.json"), "{}");
+  writeFileSync(path.join(dir, "Makefile"), "VERSION := 1\nbuild:\n\ttrue\n");
+  const { markdown } = await draftGuidance({
+    id: "p",
+    name: "Shop",
+    path: dir,
+  });
+  expect(markdown).toContain("# Working in Shop");
+  expect(markdown).toContain("Stack: TypeScript (pnpm).");
+  expect(markdown).toContain("- Test: `pnpm test`");
+  expect(markdown).toContain("- Lint: `pnpm run lint`");
+  expect(markdown).toContain("- Make build: `make build`");
+  // Only commands that exist are listed, and the result can be saved as is.
+  expect(markdown).not.toContain("Type check");
+  expect(markdown).not.toContain("VERSION");
+  expect(containsSecrets(markdown)).toBe(false);
+  expect(markdown.length).toBeLessThan(2000);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+it("drafts Python and Go commands and leaves a placeholder for unknown projects", () => {
+  const facts = { name: "X", scripts: [], makeTargets: [], python: "" };
+  const python = draftGuidanceFrom({
+    ...facts,
+    files: ["pyproject.toml", "tests"],
+    python: "[tool.ruff]\nline-length = 100",
+  });
+  expect(python).toContain("- Test: `pytest`");
+  expect(python).toContain("- Lint: `ruff check .`");
+  expect(draftGuidanceFrom({ ...facts, files: ["go.mod"] })).toContain(
+    "- Test: `go test ./...`",
+  );
+  expect(draftGuidanceFrom({ ...facts, files: ["notes.txt"] })).toContain(
+    "(Add the commands that test, lint and build this project.)",
+  );
 });

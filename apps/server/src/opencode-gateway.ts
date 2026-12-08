@@ -2,6 +2,7 @@ import { initializeWorkerToken } from "./worker-token.js";
 import express from "express";
 import { spawn } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   writeFileSync,
   readFileSync,
@@ -21,10 +22,18 @@ import {
   subscriptionLimit,
   documentationUrls,
   executionRules,
+  sessionMessages,
   specialistSessionPrompt,
 } from "./opencode-session.js";
-import { checkpoint, restoreCheckpoint } from "./checkpoints.js";
+import {
+  checkpoint,
+  commitChanges,
+  mergeBranch,
+  restoreCheckpoint,
+} from "./checkpoints.js";
 import { writeGuidance } from "./project-guidance.js";
+import { NOTES_REQUEST } from "./project-notes.js";
+import { fileOperation, writeFileText } from "./project-docs.js";
 import { pinContext, pinnedContext, runtimeModel } from "./context-models.js";
 import { fitRoleProfile, reviewedTaskMaxChars } from "./specialist-context.js";
 import { redactSecrets } from "../../../packages/shared/src/secrets.js";
@@ -83,6 +92,19 @@ async function oc(
       { status: r.status, detail: value },
     );
   return value;
+}
+// Saved model choices (names only, no credentials). Read here too, before the
+// OpenCode policy is written, so its default and housekeeping models are the
+// ones the owner selected rather than the environment defaults. A file from
+// an older version is private to the service user; it is read after the
+// privilege drop below and made readable on the next save.
+try {
+  const early = JSON.parse(readFileSync(root + "/manager.json", "utf8"));
+  if (early.localModel) config.ollamaModel = early.localModel;
+  if (early.specialistModel || early.localModel)
+    config.opencodeModel = early.specialistModel || early.localModel;
+} catch {
+  /* none saved yet, or not readable before the privilege drop */
 }
 const listTags = () =>
   fetch(config.ollamaUrl + "/api/tags", {
@@ -158,9 +180,11 @@ const policy = {
   permissions: [{ action: "*", resource: "*", effect: "deny" }],
   agents: {
     build: { steps: 12 },
-    title: { model: `ollama/${runtimeModel(config.ollamaModel)}` },
-    summary: { model: `ollama/${runtimeModel(config.ollamaModel)}` },
-    compaction: { model: `ollama/${runtimeModel(config.ollamaModel)}` },
+    // Session housekeeping uses the specialist's model: it is already loaded
+    // during a run, so a separate manager model is not swapped in for it.
+    title: { model: `ollama/${runtimeModel(config.opencodeModel)}` },
+    summary: { model: `ollama/${runtimeModel(config.opencodeModel)}` },
+    compaction: { model: `ollama/${runtimeModel(config.opencodeModel)}` },
   },
   providers: {
     ollama: {
@@ -175,7 +199,7 @@ const policy = {
             capabilities: { tools: true },
             limit: {
               context: pinnedContext(m.name) || config.codingContext,
-              output: 2048,
+              output: config.codingOutput,
             },
             body: { reasoning_effort: "none" },
             variants: [
@@ -217,6 +241,13 @@ mkdirSync(root, { recursive: true });
 const managerSettings = existsSync(root + "/manager.json")
   ? JSON.parse(readFileSync(root + "/manager.json", "utf8"))
   : {};
+try {
+  // Readable at the next boot, before the policy is written (see above).
+  if (existsSync(root + "/manager.json"))
+    chmodSync(root + "/manager.json", 0o644);
+} catch {
+  /* keeps working from the read above */
+}
 if (managerSettings.localModel) config.ollamaModel = managerSettings.localModel;
 if (managerSettings.specialistModel || managerSettings.localModel)
   config.opencodeModel =
@@ -337,6 +368,20 @@ async function catalog() {
     connected,
   };
 }
+// Manager calls come in bursts (route, plan, review); one catalog read serves
+// a few seconds of them. Sign-in and run paths always read it fresh.
+let recentCatalog:
+  { at: number; value: ReturnType<typeof catalog> } | undefined;
+function managerCatalog() {
+  if (recentCatalog && Date.now() - recentCatalog.at < 5000)
+    return recentCatalog.value;
+  const value = catalog();
+  recentCatalog = { at: Date.now(), value };
+  value.catch(() => {
+    if (recentCatalog?.value === value) recentCatalog = undefined;
+  });
+  return value;
+}
 const isFree = freeManagerModel;
 let cooldown = { until: 0, error: "" };
 let managerModel = managerSettings.model || freeDefault;
@@ -454,6 +499,74 @@ app.post("/checkpoints/restore", async (q, r) => {
     })();
   r.json(await restoreCheckpoint(project, input.ref, input.changes));
 });
+// Commit a finished task's file changes. Studio's project mount is read-only,
+// so the commit is made here, limited to the paths the task changed.
+app.post("/projects/commit", async (q, r) => {
+  const input = z
+    .object({
+      projectId: z.string().min(1).max(80),
+      paths: z.array(z.string().min(1).max(1000)).min(1).max(5000),
+      message: z.string().min(1).max(4000),
+      author: z.string().min(1).max(120),
+      check: z.string().max(300).optional(),
+      branch: z.string().max(120).optional(),
+    })
+    .strict()
+    .parse(q.body);
+  if (
+    [...runs.values()].some(
+      (run) =>
+        run.projectId === input.projectId &&
+        ["preparing", "running"].includes(run.state),
+    )
+  )
+    throw Object.assign(
+      Error("A run is active in this project; commit after it stops"),
+      { status: 409 },
+    );
+  const project =
+    config.projects.find((p) => p.id === input.projectId) ||
+    (() => {
+      throw Object.assign(Error("Unknown project"), { status: 404 });
+    })();
+  r.json(
+    await commitChanges(project, input.paths, {
+      message: redactSecrets(input.message),
+      author: input.author,
+      check: input.check,
+      branch: input.branch,
+    }),
+  );
+});
+// Owner signed off an epic: merge its branch into the one it started from.
+app.post("/projects/merge", async (q, r) => {
+  const input = z
+    .object({
+      projectId: z.string().min(1).max(80),
+      branch: z.string().min(1).max(120),
+      base: z.string().min(1).max(120),
+      message: z.string().min(1).max(400),
+    })
+    .strict()
+    .parse(q.body);
+  if (
+    [...runs.values()].some(
+      (run) =>
+        run.projectId === input.projectId &&
+        ["preparing", "running"].includes(run.state),
+    )
+  )
+    throw Object.assign(
+      Error("A run is active in this project; merge after it stops"),
+      { status: 409 },
+    );
+  const project =
+    config.projects.find((p) => p.id === input.projectId) ||
+    (() => {
+      throw Object.assign(Error("Unknown project"), { status: 404 });
+    })();
+  r.json(await mergeBranch(project, input));
+});
 app.get("/projects", (_q, r) => r.json(config.projects));
 app.post("/projects/browse", async (q, r) => {
   const { relativePath } = z
@@ -479,6 +592,73 @@ app.post("/projects/guidance", async (q, r) => {
       throw Object.assign(Error("Unknown project"), { status: 404 });
     })();
   r.json(await writeGuidance(project, input.markdown, input.expectedDigest));
+});
+// Owner edits from the Files page.
+app.post("/projects/file", async (q, r) => {
+  const input = z
+    .object({
+      projectId: z.string().min(1).max(80),
+      path: z.string().min(1).max(1000),
+      text: z.string().max(1100000),
+      expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    })
+    .strict()
+    .parse(q.body);
+  if (
+    [...runs.values()].some(
+      (run) =>
+        run.projectId === input.projectId &&
+        ["preparing", "running"].includes(run.state),
+    )
+  )
+    throw Object.assign(
+      Error("An agent is working in this project; save after it stops"),
+      { status: 409 },
+    );
+  const project =
+    config.projects.find((p) => p.id === input.projectId) ||
+    (() => {
+      throw Object.assign(Error("Unknown project"), { status: 404 });
+    })();
+  r.json(
+    await writeFileText(project, input.path, input.text, input.expectedDigest),
+  );
+});
+app.post("/projects/file-op", async (q, r) => {
+  const input = z
+    .object({
+      projectId: z.string().min(1).max(80),
+      op: z.enum(["create", "rename", "delete"]),
+      path: z.string().min(1).max(1000),
+      to: z.string().min(1).max(1000).optional(),
+    })
+    .strict()
+    .refine((v) => v.op !== "rename" || !!v.to)
+    .parse(q.body);
+  if (
+    [...runs.values()].some(
+      (run) =>
+        run.projectId === input.projectId &&
+        ["preparing", "running"].includes(run.state),
+    )
+  )
+    throw Object.assign(
+      Error("An agent is working in this project; try again after it stops"),
+      { status: 409 },
+    );
+  const project =
+    config.projects.find((p) => p.id === input.projectId) ||
+    (() => {
+      throw Object.assign(Error("Unknown project"), { status: 404 });
+    })();
+  r.json(
+    await fileOperation(
+      project,
+      input.op === "rename"
+        ? { op: "rename", path: input.path, to: input.to! }
+        : { op: input.op, path: input.path },
+    ),
+  );
 });
 app.get("/projects/shared", async (_q, r) =>
   r.json(await projects.sharedFolders()),
@@ -606,8 +786,9 @@ app.post("/manager/settings", async (q, r) => {
       localModel: config.ollamaModel,
       specialistModel: config.opencodeModel,
     }),
-    { mode: 0o600 },
+    { mode: 0o644 },
   );
+  chmodSync(root + "/manager.json", 0o644);
   r.json({ model: managerModel, localFallback: managerLocalFallback });
 });
 app.post("/manager", async (q, r) => {
@@ -619,7 +800,11 @@ app.post("/manager", async (q, r) => {
       model: z.string().optional(),
       localModel: z.string().optional(),
       longResponse: z.boolean().optional(),
+      /** Reply as NDJSON chunks; local generations arrive as they are made. */
+      stream: z.boolean().optional(),
       approvedManagerModel: z.string().max(160).optional(),
+      /** Owner setting: continue on the local model at a Cloud usage limit. */
+      allowLocalFallback: z.boolean().optional(),
       format: z.record(z.string(), z.unknown()).optional(),
       messages: z
         .array(
@@ -644,8 +829,52 @@ app.post("/manager", async (q, r) => {
     controller.signal,
     AbortSignal.timeout(config.managerTimeout),
   ]);
+  // Streamed replies use the chunk shape of Ollama's /api/chat, so Studio reads
+  // them with the same reader. Headers go out with the first text.
+  let streamed = "";
+  const line = (value: unknown) => {
+    if (!r.headersSent) {
+      r.setHeader("Content-Type", "application/x-ndjson");
+      r.flushHeaders();
+    }
+    if (!r.destroyed) r.write(JSON.stringify(value) + "\n");
+  };
+  const onText = input.stream
+    ? (delta: string) => {
+        streamed += delta;
+        line({ message: { content: delta } });
+      }
+    : undefined;
+  const reply = (result: {
+    text: string;
+    model: string;
+    inference: string;
+    fallback?: string;
+    usage?: { inputTokens?: number; outputTokens?: number };
+  }) => {
+    if (!input.stream) {
+      r.json(result);
+      return;
+    }
+    if (!streamed && !result.text?.trim())
+      throw Error(
+        "OpenCode manager returned no final text; no task was launched",
+      );
+    // A hosted reply (or a local one that produced no chunks) goes out whole.
+    if (!streamed && result.text) line({ message: { content: result.text } });
+    line({
+      done: true,
+      done_reason: "stop",
+      model: result.model,
+      managerInference: result.inference,
+      managerFallback: result.fallback,
+      prompt_eval_count: result.usage?.inputTokens,
+      eval_count: result.usage?.outputTokens,
+    });
+    r.end();
+  };
   try {
-    const c = await catalog();
+    const c = await managerCatalog();
     const messages = input.messages?.map((m) => ({
       ...m,
       content: redactSecrets(m.content),
@@ -668,13 +897,20 @@ app.post("/manager", async (q, r) => {
           { model: { providerID: model.providerID, id: model.id }, prompt },
           signal,
         );
-        r.json({
+        reply({
           text: response.data.text,
           model: input.approvedManagerModel,
           inference: "cloud",
         });
       } catch (error) {
         if (signal.aborted || !subscriptionLimit(error)) throw error;
+        if (!input.allowLocalFallback)
+          throw Object.assign(
+            Error(
+              "Cloud usage limit reached. The Project Manager did not switch to the local model. Switch the header to Local, or turn on “Continue on the local model when Cloud runs out” in Settings & Connectors.",
+            ),
+            { status: 429 },
+          );
         const localModel = input.localModel || config.ollamaModel;
         const local = await ollamaManager({
           url: config.ollamaUrl,
@@ -685,8 +921,9 @@ app.post("/manager", async (q, r) => {
           format: input.format,
           signal,
           context: config.routerContext,
+          onText,
         });
-        r.json({
+        reply({
           ...local,
           model: "ollama/" + localModel,
           inference: "local",
@@ -720,6 +957,7 @@ app.post("/manager", async (q, r) => {
           format: input.format,
           signal,
           context: config.routerContext,
+          onText,
         }),
       saveCooldown: (value) => {
         cooldown = value;
@@ -728,7 +966,12 @@ app.post("/manager", async (q, r) => {
         });
       },
     });
-    r.json(result);
+    reply(result);
+  } catch (error) {
+    // Once chunks are out the status is sent; report the failure in-stream.
+    if (!r.headersSent) throw error;
+    line({ error: redactSecrets((error as Error).message) });
+    r.end();
   } finally {
     r.off("close", stop);
   }
@@ -756,6 +999,7 @@ app.post("/runs", async (q, r) => {
       model: z.string().optional(),
       provider: z.enum(["local", "cloud"]).default("local"),
       approveCloudExecution: z.boolean().default(false),
+      projectNotes: z.boolean().default(false),
       checkpoint: z.boolean().default(false),
       projectAgentId: z.string().optional(),
       assignment: z
@@ -921,22 +1165,23 @@ app.post("/runs", async (q, r) => {
     let promptLimited = false;
     try {
       await oc(`/api/session/${session.id}/prompt`, {
-        text: specialistSessionPrompt(
-          project.path,
-          model.providerID === "ollama"
-            ? {
-                ...input,
-                assignment: {
-                  ...input.assignment,
-                  instructions: fitRoleProfile(
-                    input.assignment.instructions,
-                    pinnedContext(model.id) || config.codingContext,
-                  ),
-                },
-              }
-            : input,
-          publicUrls,
-        ),
+        text:
+          specialistSessionPrompt(
+            project.path,
+            model.providerID === "ollama"
+              ? {
+                  ...input,
+                  assignment: {
+                    ...input.assignment,
+                    instructions: fitRoleProfile(
+                      input.assignment.instructions,
+                      pinnedContext(model.id) || config.codingContext,
+                    ),
+                  },
+                }
+              : input,
+            publicUrls,
+          ) + (input.projectNotes ? NOTES_REQUEST : ""),
       });
     } catch (error) {
       if (model.providerID !== "openai" || !subscriptionLimit(error))
@@ -957,7 +1202,9 @@ app.post("/runs", async (q, r) => {
       text: JSON.stringify({ type: "session", sessionID: session.id }) + "\n",
     });
     const deadline = Date.now() + config.taskTimeout,
-      seen = new Map<string, string>();
+      seen = new Map<string, string>(),
+      // Text still being written: last value observed, not yet emitted.
+      growing = new Map<string, string>();
     let info: any;
     let usedTools = false;
     let limited = promptLimited;
@@ -967,15 +1214,17 @@ app.post("/runs", async (q, r) => {
     let providerFailure: string | undefined;
     while (true) {
       info = (await oc(`/api/session/${session.id}`)).data;
-      const messages = (
-        await oc(`/api/session/${session.id}/message?limit=30&order=asc`)
-      ).data;
+      const { messages, truncated } = await sessionMessages((query) =>
+        oc(`/api/session/${session.id}/message?${query}`),
+      );
       // A truncated transcript cannot prove that the run used no tools.
-      if (messages.length >= 30) usedTools = true;
+      if (truncated) usedTools = true;
       providerFailure = sessionFailure(messages, info) || providerFailure;
       limited ||=
         subscriptionLimit(info.error) ||
         messages.some((m: any) => subscriptionLimit(m.error));
+      const working = busy(info);
+      const last = messages[messages.length - 1];
       for (const m of messages.filter((m: any) => m.type === "assistant"))
         for (const [i, part] of (m.content || []).entries()) {
           if (
@@ -992,6 +1241,21 @@ app.post("/runs", async (q, r) => {
                   ? `${part.name}: ${part.state.type || part.state.status || JSON.stringify(part.state).slice(0, 1000)}`
                   : "";
           if (value && seen.get(key) !== value) {
+            // The newest text part is re-read on every poll while the model
+            // writes it. Emitting each read would send the whole text again
+            // (and count it against the output limit), so wait until it
+            // stops changing, something follows it, or the session is idle.
+            if (
+              working &&
+              part.type === "text" &&
+              m === last &&
+              i === m.content.length - 1 &&
+              growing.get(key) !== value
+            ) {
+              growing.set(key, value);
+              continue;
+            }
+            growing.delete(key);
             seen.set(key, value);
             emit({
               type: "output",

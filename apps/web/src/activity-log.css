@@ -1,0 +1,115 @@
+.activity-log {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  min-width: 0;
+}
+.log-filters,
+.log-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.log-filters input[type="search"],
+.log-filters select {
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+  max-width: 240px;
+}
+.log-filters input[type="search"] {
+  flex: 1 1 200px;
+  max-width: none;
+}
+.log-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.log-rows {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  max-height: calc(100vh - 330px);
+  min-height: 240px;
+  overflow: auto;
+}
+.log-row {
+  display: grid;
+  grid-template-columns: 96px 150px 130px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.log-row:last-child {
+  border-bottom: 0;
+}
+.log-row.problem {
+  border-left: 3px solid light-dark(hsl(0 65% 45%), hsl(0 75% 66%));
+  padding-left: 7px;
+}
+.log-row.problem .log-kind {
+  color: light-dark(hsl(0 65% 40%), hsl(0 80% 72%));
+}
+.log-row time,
+.log-kind {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.log-kind {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.log-agent {
+  justify-self: start;
+  max-width: 100%;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: none;
+  color: var(--purple);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.log-agent.none {
+  color: var(--muted);
+  border-style: dashed;
+  cursor: default;
+}
+.log-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  /* Long agent output stays scannable; the task page has the full text. */
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.log-empty-note {
+  padding: 16px;
+}
+@media (max-width: 900px) {
+  .log-row {
+    grid-template-columns: 70px minmax(0, 1fr) auto;
+  }
+  .log-kind,
+  .log-agent {
+    display: none;
+  }
+}

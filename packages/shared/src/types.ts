@@ -74,6 +74,11 @@ export interface Epic {
   approvedManagerModel?: string;
   managerModel?: string;
   localAfterQuota?: boolean;
+  /** Branch this epic's stages are committed to, and where it started. */
+  branch?: string;
+  baseBranch?: string;
+  /** Merge commit made when the owner signed the epic off. */
+  mergedCommit?: string;
   summary?: string;
   /** Owner feedback the Project Manager has not acted on yet. */
   feedback?: string;
@@ -82,6 +87,16 @@ export interface Epic {
 }
 export interface Task extends TaskInput {
   localFallbackRunId?: string;
+  /** The Cloud run stopped at a usage limit after it had started work. */
+  resumedAfterCloudLimit?: boolean;
+  /** Commit made from this task's changes. */
+  commitHash?: string;
+  /** "pending": waiting for the owner under History. */
+  commitState?: "pending" | "committed" | "skipped" | "failed";
+  /** The project's check command did not pass, so the commit was held. */
+  commitCheck?: { command: string; output: string };
+  /** Commit that undid this task's commit when the owner reverted it. */
+  revertCommitHash?: string;
   reference?: string;
   epic?: Epic;
   epicId?: string;

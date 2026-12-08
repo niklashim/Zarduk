@@ -10,7 +10,13 @@ import { bridge } from "./bridge.js";
 import { changedDiffs, textSnapshot } from "./diffs.js";
 import type { ValidationResult } from "../../../packages/shared/src/types.js";
 import { admission } from "./scheduler.js";
-import { executionTaskPrompt } from "./specialist-context.js";
+import { executionTaskPrompt, withRoleProfile } from "./specialist-context.js";
+import { automation, gitOptions } from "./automation.js";
+import { collectNotes } from "./project-notes.js";
+import { readGuidance } from "./project-guidance.js";
+import { organization } from "./organization.js";
+import { swapTarget } from "../../../packages/shared/src/profile-swaps.js";
+import type { FileChange } from "../../../packages/shared/src/types.js";
 import { redactSecrets } from "../../../packages/shared/src/secrets.js";
 import { pinChatBody } from "./context-models.js";
 
@@ -461,9 +467,10 @@ export class TaskManager {
         !usedTools &&
         !this.cancellation.has(task.id) &&
         !this.shuttingDown &&
-        subscriptionLimit(e)
+        subscriptionLimit(e) &&
+        automation(this.store).localFallback
       ) {
-        this.store.queueLocalFallback(task.id);
+        this.continueLocally(task, false);
         return;
       }
       const error = `${(e as Error).message}${stopped ? "" : " — Codex stop unconfirmed; queue halted."}`;
@@ -550,6 +557,8 @@ export class TaskManager {
                 approveCloudExecution:
                   task.provider === "cloud" &&
                   task.approvalDecision === "approved_execution",
+                // Ask for lasting project notes at the end of the report.
+                projectNotes: automation(this.store).learnNotes,
               }
             : {}),
           prompt: executionTaskPrompt(task),
@@ -567,6 +576,7 @@ export class TaskManager {
           method: "DELETE",
         });
       let retryLocal = false;
+      let usedCloudTools = false;
       let gotExit = false;
       let code: number | null = null;
       let failure: string | null = null;
@@ -636,16 +646,18 @@ export class TaskManager {
           task.provider === "cloud" &&
           config.executionBackend === "opencode-v2"
         ) {
-          retryLocal = event.retryLocal === true;
-          if (!retryLocal)
-            this.store.event(
-              task.id,
-              "provider.fallback",
-              "Cloud usage limit reached after tool use. Review this run before continuing locally.",
-            );
-          if (!retryLocal)
-            failure =
-              "Cloud usage limit reached after tool use. Review the partial run before continuing in Local.";
+          // Continuing locally is the owner's choice (Settings). With it on,
+          // a run that already used tools continues too: the local agent
+          // picks up from the files as they are.
+          const allowed = automation(this.store).localFallback;
+          usedCloudTools = event.retryLocal !== true;
+          retryLocal = allowed;
+          if (!allowed) {
+            failure = usedCloudTools
+              ? "Cloud usage limit reached after tool use. Review the partial run before continuing in Local, or turn on “Continue on the local model” in Settings & Connectors."
+              : "Cloud usage limit reached before any work started. Retry in Local, or turn on “Continue on the local model” in Settings & Connectors.";
+            this.store.event(task.id, "provider.fallback", failure);
+          }
         }
         if (event.type === "started") {
           if (this.store.task(task.id).state === "connecting")
@@ -655,7 +667,12 @@ export class TaskManager {
               "OpenCode execution started.",
             );
           this.store.patch(task.id, { pid: event.pid || null });
-          if (event.checkpointRef) {
+          // A run continued locally keeps the checkpoint from before the
+          // Cloud part, so a revert undoes the whole task.
+          if (
+            event.checkpointRef &&
+            !(task.localFallbackRunId && task.checkpointRef)
+          ) {
             this.store.patch(task.id, {
               checkpointRef: String(event.checkpointRef),
             });
@@ -721,9 +738,11 @@ export class TaskManager {
           "OpenCode stopped. Any partial edits are preserved.",
         );
       else if (retryLocal && code === 1 && !failure) {
-        this.store.queueLocalFallback(task.id);
+        this.continueLocally(task, usedCloudTools);
       } else if (code === 0 && !failure && sawFinish) {
         if (task.validateAfter) await this.validateTask(task);
+        await this.commitFinished(task);
+        await this.collectProjectNotes(task.id);
         this.store.transition(
           task.id,
           this.shuttingDown
@@ -799,6 +818,221 @@ export class TaskManager {
         );
     }
   }
+  /**
+   * Opt-in (Settings): a Cloud run stopped at its usage limit, so run the
+   * task on the local model. A large library profile is replaced by its
+   * compact local edition, which leaves a small model room for the files.
+   */
+  private continueLocally(task: Task, resumed: boolean) {
+    const org = organization(this.store);
+    const current = org.templates.find(
+      (t) => t.id === task.assignment?.templateId,
+    );
+    const compact = current && swapTarget(current, "local", org.templates);
+    this.store.queueLocalFallback(task.id, {
+      resumed,
+      ...(task.assignment && compact
+        ? {
+            assignment: {
+              ...task.assignment,
+              templateId: compact.id,
+              templateVersion: compact.version,
+              instructions: withRoleProfile(
+                task.assignment.instructions,
+                redactSecrets(compact.instructions),
+              ),
+            },
+          }
+        : {}),
+    });
+    if (compact)
+      this.store.event(
+        task.id,
+        "provider.fallback",
+        `The local run uses the compact ${compact.name} profile instead of ${current!.name}.`,
+      );
+  }
+  /** Keep lasting facts the agent reported as suggestions for AGENTS.md. */
+  private async collectProjectNotes(id: string) {
+    try {
+      if (!automation(this.store).learnNotes) return;
+      const task = this.store.task(id);
+      const project = config.projects.find((p) => p.id === task.projectId);
+      if (!project || !task.result) return;
+      const added = collectNotes(
+        this.store,
+        task,
+        (await readGuidance(project)).markdown,
+      );
+      if (added)
+        this.store.event(
+          id,
+          "guidance.suggested",
+          `${task.assignment?.instanceName || "The agent"} suggested ${added} project note${added === 1 ? "" : "s"} for AGENTS.md. Review them in Settings & Connectors → Project guidance.`,
+        );
+    } catch {
+      /* suggestions are a convenience; never fail a finished task for them */
+    }
+  }
+  /**
+   * After a successful run: commit the task's file changes, or hold them for
+   * the owner under History, as Settings say. A commit that cannot be made
+   * never fails the task; the changes simply stay uncommitted.
+   */
+  private async commitFinished(task: Task) {
+    if (config.executionBackend !== "opencode-v2") return;
+    const { commitMode } = automation(this.store);
+    const current = this.store.task(task.id);
+    if (commitMode === "off" || !current.changes.length) return;
+    if (commitMode === "review") {
+      this.store.patch(task.id, { commitState: "pending" });
+      this.store.event(
+        task.id,
+        "git.commit_pending",
+        `${current.changes.length} changed file(s) wait for your review under History before they are committed.`,
+      );
+      return;
+    }
+    await this.commit(task.id).catch(() => undefined);
+  }
+  /**
+   * Commit a finished task's changes through the worker.
+   * - `force`: the owner chose Commit under History, so the project's check
+   *   command is not run again.
+   * - `revert`: the owner reverted the task; commit the restored files as a
+   *   revert of the task's commit.
+   */
+  async commit(id: string, mode: { force?: boolean; revert?: boolean } = {}) {
+    const task = this.store.task(id);
+    const epic = task.epicId ? this.store.findTask(task.epicId) : undefined;
+    const options = gitOptions(this.store, task.projectId);
+    const agent = task.assignment?.instanceName || "Zarduk agent";
+    const title = `${task.title.replace(/\s+/g, " ").slice(0, 72)}${task.reference ? ` (${task.reference})` : ""}`;
+    const subject = mode.revert ? `Revert "${title}"` : title;
+    // An epic's stages go to one branch, so the branch you were on stays as
+    // it was until you sign the epic off.
+    const branch =
+      epic?.epic?.branch ||
+      (options.epicBranches && epic?.reference
+        ? `zarduk/${epic.reference.toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`
+        : undefined);
+    const check = mode.force || mode.revert ? "" : options.check;
+    try {
+      const response = await this.worker("/projects/commit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: task.projectId,
+          paths: task.changes.map((change) => change.path),
+          author: mode.revert ? "Zarduk" : agent,
+          ...(check ? { check } : {}),
+          ...(branch ? { branch } : {}),
+          message: [
+            subject,
+            "",
+            ...(mode.revert && task.commitHash
+              ? [`This reverts commit ${task.commitHash}.`]
+              : []),
+            ...(task.reference ? [`Task: ${task.reference}`] : []),
+            ...(epic?.reference ? [`Epic: ${epic.reference}`] : []),
+            ...(mode.revert ? [] : [`Agent: ${agent}`, `Model: ${task.model}`]),
+          ].join("\n"),
+        }),
+        signal: AbortSignal.timeout(check ? 780000 : 150000),
+      });
+      const result = (await response.json()) as {
+        commit: string | null;
+        files: number;
+        base?: string;
+        check?: { passed: boolean; output: string };
+      };
+      if (epic?.epic && branch && result.commit && !epic.epic.branch)
+        this.store.patch(epic.id, {
+          epic: { ...epic.epic, branch, baseBranch: result.base },
+        });
+      if (mode.revert) {
+        if (result.commit)
+          this.store.patch(id, { revertCommitHash: result.commit });
+        this.store.event(
+          id,
+          "git.reverted",
+          result.commit
+            ? `Committed the revert as ${result.commit.slice(0, 10)}: ${subject}`
+            : "The revert left nothing to commit.",
+        );
+        return this.store.task(id);
+      }
+      if (result.check && !result.check.passed) {
+        this.store.patch(id, {
+          commitState: "pending",
+          commitCheck: {
+            command: check,
+            output: redactSecrets(result.check.output),
+          },
+        });
+        this.store.event(
+          id,
+          "git.commit_pending",
+          `The check “${check}” did not pass, so the changes were not committed. They wait under History for your decision.`,
+        );
+        return this.store.task(id);
+      }
+      this.store.patch(id, {
+        commitState: result.commit ? "committed" : "skipped",
+        ...(result.commit ? { commitHash: result.commit } : {}),
+      });
+      this.store.event(
+        id,
+        "git.committed",
+        result.commit
+          ? `Committed ${result.files} file(s) as ${result.commit.slice(0, 10)}${branch ? ` on ${branch}` : ""}: ${subject}`
+          : "Nothing to commit: the changed files match the last commit or are ignored by Git.",
+      );
+    } catch (error) {
+      if (!mode.revert) this.store.patch(id, { commitState: "failed" });
+      this.store.event(
+        id,
+        "git.commit_failed",
+        `${mode.revert ? "The revert was not committed" : "The changes were not committed"} and stay in the working tree: ${(error as Error).message}`,
+      );
+      throw error;
+    }
+    return this.store.task(id);
+  }
+  /** The owner signed an epic off: merge its branch back where it started. */
+  async mergeEpic(id: string) {
+    const task = this.store.findTask(id);
+    const epic = task?.epic;
+    if (!task || !epic?.branch || !epic.baseBranch || epic.mergedCommit) return;
+    try {
+      const response = await this.worker("/projects/merge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: task.projectId,
+          branch: epic.branch,
+          base: epic.baseBranch,
+          message: `Merge ${task.reference || "epic"}: ${task.title.replace(/\s+/g, " ").slice(0, 80)}`,
+        }),
+        signal: AbortSignal.timeout(150000),
+      });
+      const { commit } = (await response.json()) as { commit: string };
+      this.store.patch(id, {
+        epic: { ...this.store.task(id).epic!, mergedCommit: commit },
+      });
+      this.store.event(
+        id,
+        "git.merged",
+        `Merged ${epic.branch} into ${epic.baseBranch} as ${commit.slice(0, 10)}. The branch is kept.`,
+      );
+    } catch (error) {
+      this.store.event(
+        id,
+        "git.merge_failed",
+        `${epic.branch} was not merged into ${epic.baseBranch}; merge it yourself when ready. ${(error as Error).message}`,
+      );
+    }
+  }
   private async recordChanges(
     task: Task,
     before: Map<string, string>,
@@ -812,14 +1046,27 @@ export class TaskManager {
           { allowSymlinks: task.assignment?.permissions.tools === "project" },
         ),
       );
-      this.store.patch(task.id, {
+      const diffs = await changedDiffs(
+        config.projects.find((p) => p.id === task.projectId)!,
         changes,
-        diffs: await changedDiffs(
-          config.projects.find((p) => p.id === task.projectId)!,
-          changes,
-          beforeText,
-        ),
-        reviewState: changes.length ? "pending" : undefined,
+        beforeText,
+      );
+      // A run continued locally adds to what the Cloud part already changed.
+      const earlier = task.localFallbackRunId
+        ? this.store.task(task.id)
+        : undefined;
+      const all = earlier ? mergeChanges(earlier.changes, changes) : changes;
+      this.store.patch(task.id, {
+        changes: all,
+        diffs: earlier
+          ? [
+              ...(earlier.diffs || []).filter(
+                (d) => !diffs.some((n) => n.path === d.path),
+              ),
+              ...diffs,
+            ]
+          : diffs,
+        reviewState: all.length ? "pending" : undefined,
       });
       this.store.event(
         task.id,
@@ -859,6 +1106,7 @@ export class TaskManager {
             model: task.model,
             stream: true,
             think: false,
+            keep_alive: config.ollamaKeepAlive,
             options: { num_ctx: config.routerContext, num_predict: 1200 },
             messages: [
               {
@@ -1015,4 +1263,19 @@ export class TaskManager {
       await bridge("/codex/runs/reset", {});
     await this.currentRun;
   }
+}
+
+/** Changes of a continued run on top of the earlier part's, by path. */
+export function mergeChanges(earlier: FileChange[], later: FileChange[]) {
+  const merged = new Map(earlier.map((change) => [change.path, change]));
+  for (const change of later) {
+    const before = merged.get(change.path);
+    if (before?.kind === "added" && change.kind === "deleted")
+      merged.delete(change.path);
+    else if (before?.kind === "added") merged.set(change.path, before);
+    else if (before?.kind === "deleted" && change.kind === "added")
+      merged.set(change.path, { path: change.path, kind: "modified" });
+    else merged.set(change.path, change);
+  }
+  return [...merged.values()].sort((a, b) => a.path.localeCompare(b.path));
 }

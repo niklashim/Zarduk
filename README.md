@@ -36,6 +36,10 @@ Git working tree if needed, and builds and starts the Studio and OpenCode
 containers. The Studio interface is available on loopback. The default
 workspace and its guidance files are created only where they’re missing.
 
+On Linux with Docker Engine, Ollama must listen on an address the containers
+can reach: start it with `OLLAMA_HOST=0.0.0.0` (and keep port 11434 closed to
+other machines). Compose maps `host.docker.internal` to the host for you.
+
 If you want to limit which projects the worker can reach, copy `.env.example` to `.env` before starting and set `PROJECTS_ROOT` to a dedicated directory of trusted projects.
 
 If you start the containers directly with `docker compose up --build -d`, the worker creates its authentication token in the private `worker-auth` volume on first boot. Studio reads it from a read-only mount. The npm startup command also prepares the workspace guidance files, Git repository, and optional host bridge. For an installation stuck on a missing `/bridge/token`, update the checkout and rerun `docker compose up --build -d`; existing Studio and OpenCode data volumes can stay in place.
@@ -124,15 +128,17 @@ gets, and flags a model that only partly fits on the GPU.
 These screenshots use a demo workspace. The tasks, chat, and connection
 statuses illustrate the interface.
 
-| Section                   | What you can do there                                                                                      |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| **Studio**                | Submit a task or epic and filter current work by status or review needs.                                   |
-| **Studio World**          | See each agent at its own desk, the model stations, and a task board showing what waits for you.           |
-| **Room Chat**             | Follow agent updates, tag teammates, and ask the Project Manager to hand off work.                         |
-| **Agents**                | Manage room members, browse the agent library by category and size, and configure models and instructions. |
-| **Tasks**                 | Work through the epic board, approve stages, inspect results, and revert a task's changes.                 |
-| **Logs**                  | Filter execution events and follow assignments, errors, and file changes.                                  |
-| **Settings & Connectors** | Theme, notifications, project guidance (`AGENTS.md`), and setup for OpenCode, Codex, Claude and Ollama.    |
+| Section                   | What you can do there                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Studio**                | Submit a task or epic and filter current work by status or review needs.                                    |
+| **Studio World**          | See each agent at its own desk, the model stations, and a task board showing what waits for you.            |
+| **Room Chat**             | Follow agent updates, tag teammates, and ask the Project Manager to hand off work.                          |
+| **Agents**                | Manage room members, browse the agent library by category and size, and configure models and instructions.  |
+| **Tasks**                 | Work through the epic board, approve stages, inspect results, and revert a task's changes.                  |
+| **History**               | See the project's Git commits and branches as a graph, with the tasks tied to each commit and its diff.     |
+| **Files & Editor**        | Read the README and docs rendered (with Mermaid diagrams), browse the project's files and make quick edits. |
+| **Logs**                  | Filter events by agent, task, type, time or text, show problems only, load older history and download it.   |
+| **Settings & Connectors** | Theme, notifications, project guidance (`AGENTS.md`), and setup for OpenCode, Codex, Claude and Ollama.     |
 
 The bell in the header keeps a history of approvals, epic sign-offs and
 suggestions you closed. Hover over a control for two seconds to see what it
@@ -248,6 +254,33 @@ Task history shows reported usage, exit status, and available diffs. Use
 pre-run checkpoint (files it added are removed; nothing else is touched). The
 current state is saved as a checkpoint first, and a revert is refused if a later
 task changed the same files.
+When a task finishes, Zarduk commits the files it changed on the branch that is
+checked out, with the task ID in the message, so agents can keep working
+without waiting for you. The commit holds only that task's files, runs no
+repository hooks and is never pushed. Check **Review commits before they are
+made** under History to hold finished changes there until you choose **Commit**
+or **Don't commit**, or pick **Don't commit** under Settings to keep the old
+behaviour and commit yourself.
+
+Under **History → Commit options** you can set two things per project. **Run
+this before each commit** takes a command such as `npm test`; it runs in the
+project folder inside the worker, and if it fails the changes are not committed
+and wait under History with the command's output. **Give each epic its own
+branch** commits an epic's stages to `zarduk/epic-…`, started from the branch
+you are on, and merges it back with a merge commit when you approve and close
+the epic. If that merge conflicts it is undone and left for you. Reverting a
+task whose work was committed also commits the revert.
+
+**History** shows the Git history of the selected project as a graph: commits,
+branches, tags and merges, newest first, with a filter for message, author,
+file, hash or task. Select a commit to see its files and diff. Zarduk ties tasks to commits in
+three ways: a solid chip when Zarduk made the commit for the task or its message names the task or epic (for
+example `TASK-the_room-003`), a dashed chip on the first commit after the task
+finished that includes files it changed, and a grey chip on the commit the task
+started from. Uncommitted changes are listed at the top with the finished tasks
+that no commit includes yet. To make the link exact, put the task ID in your
+commit message. The view is read-only.
+
 **Clear history** hides eligible finished tasks and **Restore history** brings
 them back. If a run is interrupted, review its logs and any partial edits
 before retrying.
@@ -306,7 +339,30 @@ Every agent in a project reads the project's `AGENTS.md` before its own
 profile, and it takes precedence over the profile. Edit it in **Settings &
 Connectors → Project guidance**: conventions, commands to run, things to avoid.
 Agents read the first 12,000 characters. Saving never overwrites a version
-changed elsewhere in the meantime.
+changed elsewhere in the meantime. When the file is empty, **Draft from project
+files** fills in the test, lint and build commands found in the folder
+(`package.json` scripts, a `Makefile`, Python, Go, Rust, Maven or Gradle
+markers) and a few short rules. It uses no model, and nothing is saved until
+you review it and choose **Save AGENTS.md**.
+
+Agents also help keep `AGENTS.md` current. An agent may end its report with a
+`PROJECT NOTES:` section of up to two lasting facts, such as a command that
+works or where something lives. Zarduk lists new ones under **Project guidance
+→ Suggested by your agents**; **Add to AGENTS.md** puts the line under a
+“Learned from tasks” heading and **Dismiss** drops it, and neither is suggested
+again. Agents can't edit `AGENTS.md` themselves. Turn the suggestions off under
+**Settings → Working without you**.
+
+**Files & Editor** opens on the project's README, rendered with tables, images from the
+project and Mermaid diagrams, and lists every file in a folder tree. Links
+between documents open in place. Images hosted on other sites are not loaded.
+Any text file up to 1 MB opens in a code editor with syntax highlighting, line
+numbers and search (Ctrl/Cmd+F); **Save** (or Ctrl/Cmd+S) writes it through the
+worker and is refused if the file changed since you opened it or while an agent
+is working in the project. **New file…**, **Rename** and **Delete** work on
+single files inside the project; a rename never overwrites another file. Your
+edits are not committed for you. Credential
+files such as `.env` and the `.git` folder are not shown.
 
 An agent instance belongs to one room and has its own model, permissions, skills,
 and instruction revisions. Open **Instructions & configuration** to edit
@@ -334,7 +390,7 @@ validation capabilities come from the configured runtime and providers.
 
 ## Configure model providers
 
-The header selects the provider for new room messages and tasks. Local is the initial choice. Cloud uses the subscription and falls back to the selected local model on a provider usage limit. If an execution has already used tools, review its partial result before retrying locally.
+The header selects the provider for new room messages and tasks. Local is the initial choice. Cloud uses the subscription. When a Cloud task hits the provider usage limit it stops and waits for you, unless you turn on **Settings & Connectors → Settings → Continue on the local model when Cloud runs out**. With that on, the task carries on with the selected local model, an agent with a large library profile uses its compact local edition for that run, and a run that had already started work continues from the files as they are. The option is off by default.
 
 To connect Codex, open **Settings & Connectors → Codex**, sign in to your ChatGPT subscription
 through OpenCode, and select **Enable approved Codex tasks**. OpenCode keeps
@@ -352,7 +408,7 @@ third-party apps. Instead of signing in, you can set `ANTHROPIC_API_KEY` in
 `.env`, which takes precedence. Claude drafts task briefs: generating one sends
 the text you enter to Anthropic, and you can open the result in the task editor
 to choose a specialist and review it before submission. `ANTHROPIC_MODEL`
-overrides the default model, `claude-opus-5-5`. For native development, install
+overrides the default model, `claude-haiku-5-5`. For native development, install
 the CLI (`brew install anthropics/tap/ant`) and run `ant auth login`.
 
 In **Studio World**, inspect an agent and choose its **Local model** to override the studio’s Ollama model. Specialist plan preparation uses Ollama. The header controls routing, manager chat and specialist execution. Cloud manager routing and specialist execution have separate approvals.
@@ -367,6 +423,18 @@ In **Studio World**, inspect an agent and choose its **Local model** to override
   profiles for Cloud.
 - **Notifications:** a browser notification when something waits for you while
   the tab is in the background. The bell's history works either way.
+- **Working without you:** whether finished tasks are committed, and whether
+  Cloud work continues on the local model at a usage limit (this covers
+  specialist runs and the Project Manager; off by default).
+- **Slack and Teams:** paste an incoming webhook address for a channel or
+  chat to get a message when a task finishes, fails or waits for you. For
+  Slack, create an app at api.slack.com/apps, turn on Incoming Webhooks and add
+  one for the channel or your own direct message; a member ID makes the message
+  mention you. For Teams, use ⋯ → Workflows → “Post to a channel when a webhook
+  request is received” on the channel or chat. Messages carry the task's title,
+  ID, agent and outcome, never prompts, reports or file contents. The address
+  is kept in Studio's database and is not shown again; only Slack's and
+  Microsoft's webhook hosts are accepted.
 
 **Project guidance** edits the selected project's `AGENTS.md` (see above).
 
@@ -374,20 +442,21 @@ In **Studio World**, inspect an agent and choose its **Local model** to override
 
 Copy [`.env.example`](.env.example) to `.env` to customize the Compose setup.
 
-| Variable                                | Default                             | Purpose                                        |
-| --------------------------------------- | ----------------------------------- | ---------------------------------------------- |
-| `STUDIO_PORT`                           | `4310`                              | Loopback port for the interface                |
-| `WORKSPACE_PATH`                        | `./workspace`                       | Default workspace mounted by Compose           |
-| `PROJECTS_ROOT`                         | `..`                                | Project library available in the folder picker |
-| `OLLAMA_URL`                            | `http://host.docker.internal:11434` | Local Ollama endpoint from Docker              |
-| `OLLAMA_MODEL` / `OPENCODE_MODEL`       | `qwen3.5:4b`                        | Default local models                           |
-| `ROUTER_CONTEXT` / `CODING_CONTEXT`     | `4096` / `16384`                    | Requested context budgets                      |
-| `CODING_OUTPUT`                         | `2048`                              | Coding output budget                           |
-| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | Unset / `claude-opus-5-5`           | Claude without signing in / model override     |
-| `TASK_TIMEOUT_MS`                       | `600000`                            | Whole-task timeout                             |
-| `MANAGER_TIMEOUT_MS`                    | `240000`                            | One Project Manager or routing generation      |
-| `OLLAMA_PIN_CONTEXT`                    | `true`                              | Run context-pinned variants of local models    |
-| `LOCAL_MEMORY_BUDGET_GB`                | `8`                                 | Memory loaded local models may use at once     |
+| Variable                                | Default                             | Purpose                                                  |
+| --------------------------------------- | ----------------------------------- | -------------------------------------------------------- |
+| `STUDIO_PORT`                           | `4310`                              | Loopback port for the interface                          |
+| `WORKSPACE_PATH`                        | `./workspace`                       | Default workspace mounted by Compose                     |
+| `PROJECTS_ROOT`                         | `..`                                | Project library available in the folder picker           |
+| `OLLAMA_URL`                            | `http://host.docker.internal:11434` | Local Ollama endpoint from Docker                        |
+| `OLLAMA_MODEL` / `OPENCODE_MODEL`       | `qwen3.5:4b`                        | Default local models                                     |
+| `ROUTER_CONTEXT` / `CODING_CONTEXT`     | `4096` / `16384`                    | Requested context budgets                                |
+| `CODING_OUTPUT`                         | `2048`                              | Coding output budget                                     |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | Unset / `claude-haiku-5-5`          | Claude without signing in / model override               |
+| `TASK_TIMEOUT_MS`                       | `600000`                            | Whole-task timeout                                       |
+| `MANAGER_TIMEOUT_MS`                    | `240000`                            | One Project Manager or routing generation                |
+| `OLLAMA_KEEP_ALIVE`                     | `30m`                               | How long the model stays loaded after Zarduk's own calls |
+| `OLLAMA_PIN_CONTEXT`                    | `true`                              | Run context-pinned variants of local models              |
+| `LOCAL_MEMORY_BUDGET_GB`                | `8`                                 | Memory loaded local models may use at once               |
 
 Tasks, conversations, plans, agents, and instruction revisions persist in the
 `studio-data` volume. `npm run docker:down` stops the stack and preserves those

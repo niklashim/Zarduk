@@ -20,13 +20,20 @@ import { ProfileSwapNotice } from "./profile-swap-notice.js";
 import { HoverTips } from "./hover-tips.js";
 import { SetupCheck } from "./setup-check.js";
 import { ProjectGuidance } from "./project-guidance.js";
+import { GitHistoryView } from "./git-history.js";
+import { FilesView } from "./files-view.js";
+import { ActivityLog, eventSummary } from "./activity-log.js";
 import { NotificationCenter, addNotification } from "./notification-center.js";
 
 // Apply the saved theme before the first paint to avoid a colour flash.
 applyTheme();
 /** Display names where they differ from the internal page key. */
 const pageLabel = (page: string) =>
-  page === "Connectors" ? "Settings & Connectors" : page;
+  page === "Connectors"
+    ? "Settings & Connectors"
+    : page === "Files"
+      ? "Files & Editor"
+      : page;
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -47,6 +54,7 @@ import {
   Folder,
   FolderGit2,
   GitBranch,
+  FolderOpen,
   House,
   Layers3,
   ListTodo,
@@ -99,6 +107,8 @@ type Page =
   | "Room Chat"
   | "Agents"
   | "Tasks"
+  | "History"
+  | "Files"
   | "Logs"
   | "Connectors";
 const nav = [
@@ -126,6 +136,16 @@ const nav = [
     name: "Tasks",
     icon: ListTodo,
     tip: "Every task and epic: plans, approvals, reports, changed files and reverts.",
+  },
+  {
+    name: "History",
+    icon: GitBranch,
+    tip: "The project's Git history as a graph: commits, branches, and the tasks tied to each commit.",
+  },
+  {
+    name: "Files",
+    icon: FolderOpen,
+    tip: "Read the project's README and docs (with diagrams), browse its files and make quick edits.",
   },
   {
     name: "Logs",
@@ -300,7 +320,6 @@ function App() {
   const [launching, setLaunching] = useState(false);
   const [selectedRun, setSelectedRun] = useState<string>();
   const [runEvents, setRunEvents] = useState<StudioEvent[]>([]);
-  const [filter, setFilter] = useState("all");
   const [projectDetails, setProjectDetails] = useState<ProjectDetails>();
   const [registryAgents, setAgents] = useState<AgentDefinition[]>([]);
   const agents = registryAgents.filter(
@@ -391,6 +410,15 @@ function App() {
           .sort((a, b) => a.id - b.id)
           .slice(-500),
       }));
+      // Run output only adds a log line, which is applied above. Reloading
+      // the whole snapshot for each one made a running task refetch
+      // everything continuously; state changes arrive as their own events.
+      if (
+        /^(opencode\.text|stdout|stderr|codex\.(stdout|stderr))$/.test(
+          value.kind,
+        )
+      )
+        return;
       clearTimeout(debounce);
       debounce = setTimeout(() => void refresh(), 150);
     });
@@ -912,83 +940,27 @@ function App() {
         : e.id >= (state.workspaceEventStart || 0) &&
           !e.kind.startsWith("godot.")),
   );
+  const logTasks = showArchived ? scopedHistory : tasks;
+  const logScope = (e: StudioEvent) =>
+    !e.taskId || logTasks.some((t) => t.id === e.taskId);
   const activityPanel = (
     <Panel
       title="Activity Log"
       icon={Terminal}
       className="activity-panel"
       extra={
-        <>
-          <span className="live-label">
-            <Dot ok={connected} />
-            {connected ? "Live" : "Reconnecting"}
-          </span>
-          <select
-            aria-label="Filter activity"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            <option value="all">All events</option>
-            <option value="task">Task events</option>
-            <option value="opencode">OpenCode</option>
-            <option value="codex">Codex</option>
-            <option value="chat">Manager chat</option>
-            <option value="files">File changes</option>
-          </select>
-        </>
+        <span className="live-label">
+          <Dot ok={connected} />
+          {connected ? "Live" : "Reconnecting"}
+        </span>
       }
     >
-      <div className="event-list" role="log" aria-label="Activity events">
-        {visibleEvents
-          .filter(
-            (e) =>
-              (filter === "all" || e.kind.startsWith(filter)) &&
-              (!e.taskId ||
-                (showArchived ? scopedHistory : tasks).some(
-                  (t) => t.id === e.taskId,
-                )),
-          )
-          .slice(-100)
-          .reverse()
-          .map((event) => (
-            <div className="event" key={event.id}>
-              <time>{time(event.createdAt)}</time>
-              <span
-                className={
-                  event.kind.includes("failed") || event.kind.includes("error")
-                    ? "event-icon failed"
-                    : "event-icon"
-                }
-              >
-                {event.kind.includes("completed") ? (
-                  <Check size={14} />
-                ) : event.kind.startsWith("opencode") ? (
-                  <Code2 size={14} />
-                ) : (
-                  <ArrowRight size={14} />
-                )}
-              </span>
-              <span>{eventSummary(event)}</span>
-              {event.taskId && (
-                <button
-                  className="text-button event-run"
-                  onClick={() => openRun(event.taskId!)}
-                >
-                  View task <ArrowRight size={11} />
-                </button>
-              )}
-            </div>
-          ))}
-        {!visibleEvents.length && (
-          <div className="log-empty">
-            <Terminal size={18} />
-            <span>
-              No activity yet. Manager responses and task events will appear
-              here.
-            </span>
-          </div>
-        )}
-      </div>
+      <ActivityLog
+        events={visibleEvents.filter(logScope)}
+        tasks={logTasks}
+        inScope={logScope}
+        onOpenTask={openRun}
+      />
     </Panel>
   );
   return (
@@ -2099,6 +2071,25 @@ function App() {
             </Panel>
           </div>
         )}
+        {page === "History" && project && (
+          <Panel title={`Git history · ${project.name}`} icon={GitBranch}>
+            <GitHistoryView
+              projectId={project.id}
+              projectName={project.name}
+              refreshKey={String(
+                state.tasks.filter(
+                  (t) => t.projectId === project.id && !!t.finishedAt,
+                ).length,
+              )}
+              onOpenTask={openRun}
+            />
+          </Panel>
+        )}
+        {page === "Files" && project && (
+          <Panel title={`Files & Editor · ${project.name}`} icon={FolderOpen}>
+            <FilesView projectId={project.id} projectName={project.name} />
+          </Panel>
+        )}
         {page === "Logs" && activityPanel}
         {page === "Connectors" && (
           <Panel title="Settings" icon={Settings2}>
@@ -2500,25 +2491,13 @@ function TaskDialog({
     </div>
   );
 }
-function eventSummary(event: StudioEvent) {
-  if (event.kind.startsWith("opencode.")) {
-    try {
-      const value = JSON.parse(event.message);
-      if (value.type === "text") return value.part?.text || "Agent response";
-      if (value.type === "tool_use")
-        return `${value.part?.tool || "Tool"}: ${value.part?.state?.status || "event"}`;
-      return `OpenCode · ${value.type.replaceAll("_", " ")}`;
-    } catch {
-      return event.message;
-    }
-  }
-  return event.message;
-}
 const pageDescriptions: Record<Exclude<Page, "Studio">, string> = {
   "Studio World": "A cozy home for your Dev team and real infrastructure.",
   "Room Chat": "Agent updates and conversations in your current room.",
   Agents: "Your team and the agents you can add.",
   Tasks: "From the first instruction to the final outcome.",
+  History: "Commits, branches and the tasks behind them.",
+  Files: "The README, the docs and the code of this project.",
   Logs: "A live record of what happens in your workspace.",
   Connectors: "Appearance, models, execution tools and agent configuration.",
 };

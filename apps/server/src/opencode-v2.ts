@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { config } from "./config.js";
 import { pinChatBody } from "./context-models.js";
+import { automationState } from "./automation.js";
 
 export async function gateway<T = any>(
   path: string,
@@ -14,7 +15,18 @@ export async function gateway<T = any>(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body:
+      body === undefined
+        ? undefined
+        : JSON.stringify(
+            // Every manager call carries the owner's fallback choice.
+            path === "/manager"
+              ? {
+                  ...(body as object),
+                  allowLocalFallback: automationState.localFallback,
+                }
+              : body,
+          ),
     signal:
       signal ||
       AbortSignal.timeout(
@@ -38,34 +50,64 @@ export async function managerResponse(
     model?: string;
     messages?: unknown[];
     format?: unknown;
+    stream?: boolean;
     options?: { num_predict?: number };
   },
   signal?: AbortSignal,
   approvedManagerModel?: string,
   local = false,
 ) {
-  const result = await gateway<{
+  const body = {
+    prompt: payload.format
+      ? "Return JSON only matching this schema: " +
+        JSON.stringify(payload.format)
+      : "Answer the supplied conversation.",
+    messages: payload.messages || [],
+    localModel: payload.model,
+    ...(local ? { model: "local" } : {}),
+    format: payload.format,
+    longResponse: (payload.options?.num_predict || 512) > 512,
+    ...(approvedManagerModel ? { approvedManagerModel } : {}),
+  };
+  type Result = {
     text: string;
     model: string;
     inference: string;
     fallback?: string;
     usage?: { inputTokens?: number; outputTokens?: number };
-  }>(
-    "/manager",
-    {
-      prompt: payload.format
-        ? "Return JSON only matching this schema: " +
-          JSON.stringify(payload.format)
-        : "Answer the supplied conversation.",
-      messages: payload.messages || [],
-      localModel: payload.model,
-      ...(local ? { model: "local" } : {}),
-      format: payload.format,
-      longResponse: (payload.options?.num_predict || 512) > 512,
-      ...(approvedManagerModel ? { approvedManagerModel } : {}),
-    },
-    signal,
-  );
+  };
+  let result: Result;
+  // Plain-text replies (manager chat) are shown as they are written, so ask
+  // the gateway to stream them. Structured replies are parsed whole.
+  if (payload.stream && !payload.format) {
+    const token = (await readFile(config.workerTokenFile(), "utf8")).trim();
+    const response = await fetch(config.workerUrl + "/manager", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        ...body,
+        stream: true,
+        allowLocalFallback: automationState.localFallback,
+      }),
+      signal: signal || AbortSignal.timeout(config.managerTimeout + 10000),
+    });
+    // The gateway's stream already has the shape of Ollama's /api/chat.
+    if (
+      response.ok &&
+      response.headers.get("content-type")?.includes("application/x-ndjson")
+    )
+      return response;
+    const value = await response.json();
+    if (!response.ok)
+      throw Object.assign(
+        Error(value.error || "OpenCode gateway unavailable"),
+        { status: response.status },
+      );
+    result = value;
+  } else result = await gateway<Result>("/manager", body, signal);
   if (typeof result.text !== "string" || !result.text.trim())
     throw Error(
       "OpenCode manager returned no final text; no task was launched",

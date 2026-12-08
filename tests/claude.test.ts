@@ -64,9 +64,27 @@ it("sends only the chosen task idea and returns a complete brief", async () => {
   expect(sentBody()).not.toHaveProperty("output_config");
 });
 
-it("defaults to Claude Opus 5.5 with refusal fallbacks and low effort", async () => {
+it("defaults to Claude Haiku 5.5 with low effort", async () => {
   vi.stubEnv("ANTHROPIC_MODEL", "");
-  expect(claudeSettings().claudeModel).toBe("claude-opus-5-5");
+  expect(claudeSettings().claudeModel).toBe("claude-haiku-5-5");
+  fetchMock.mockResolvedValue(
+    Response.json({
+      model: "claude-haiku-5-5",
+      content: [{ type: "text", text: "Brief" }],
+      stop_reason: "end_turn",
+    }),
+  );
+  await requestClaudeBrief("Draft");
+  expect(sentBody()).toMatchObject({
+    model: "claude-haiku-5-5",
+    output_config: { effort: "low" },
+  });
+  // Refusal fallbacks exist only on the larger models.
+  expect(sentBody()).not.toHaveProperty("fallbacks");
+});
+
+it("adds refusal fallbacks when a model that supports them is chosen", async () => {
+  vi.stubEnv("ANTHROPIC_MODEL", "claude-opus-5-5");
   fetchMock.mockResolvedValue(
     Response.json({
       model: "claude-opus-5-5",

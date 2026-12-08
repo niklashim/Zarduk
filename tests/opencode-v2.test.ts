@@ -9,6 +9,8 @@ import { Store } from "../apps/server/src/store.js";
 import { TaskManager } from "../apps/server/src/tasks.js";
 import { createApp } from "../apps/server/src/app.js";
 import { classify } from "../apps/server/src/router.js";
+import { managerResponse } from "../apps/server/src/opencode-v2.js";
+import { ndjson } from "../apps/server/src/ndjson.js";
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -250,6 +252,61 @@ it("manager classification through OpenCode reports the actual fallback model wi
   expect(f.starts).toBe(0);
 });
 
+it("manager chat is streamed from the gateway, and structured replies are not", async () => {
+  await setup().then((f) =>
+    f.worker.post("/manager", (req, res) => {
+      if (!req.body.stream) {
+        res.json({ text: "{}", model: "ollama/fixture", inference: "local" });
+        return;
+      }
+      res.setHeader("Content-Type", "application/x-ndjson");
+      res.write(JSON.stringify({ message: { content: "Hel" } }) + "\n");
+      res.write(JSON.stringify({ message: { content: "lo" } }) + "\n");
+      res.end(
+        JSON.stringify({ done: true, done_reason: "stop", model: "ollama/m" }) +
+          "\n",
+      );
+    }),
+  );
+  const read = async (payload: Parameters<typeof managerResponse>[0]) => {
+    const chunks: any[] = [];
+    const response = await managerResponse(payload);
+    for await (const chunk of ndjson(response.body!)) chunks.push(chunk);
+    return chunks;
+  };
+  const chat = await read({ model: "m", stream: true, messages: [] });
+  expect(chat.map((chunk) => chunk.message?.content || "")).toEqual([
+    "Hel",
+    "lo",
+    "",
+  ]);
+  expect(chat[2]).toMatchObject({ done: true, model: "ollama/m" });
+  const structured = await read({
+    model: "m",
+    stream: true,
+    format: { type: "object" },
+    messages: [],
+  });
+  expect(structured).toHaveLength(1);
+  expect(structured[0].message.content).toBe("{}");
+});
+
+it("tells the worker whether the manager may continue locally at a cloud limit", async () => {
+  const f = await setup();
+  const seen: unknown[] = [];
+  f.worker.post("/manager", (req, res) => {
+    seen.push(req.body.allowLocalFallback);
+    res.json({ text: "ok", model: "ollama/fixture", inference: "local" });
+  });
+  await managerResponse({ model: "m", messages: [] });
+  await f.post("/automation", { localFallback: true });
+  await managerResponse({ model: "m", messages: [] });
+  await f.post("/automation", { localFallback: false });
+  await managerResponse({ model: "m", stream: true, messages: [] });
+  // Off unless the owner opted in, for plain and streamed calls alike.
+  expect(seen).toEqual([false, true, false]);
+});
+
 it("empty manager answers fail clearly and cannot launch a task", async () => {
   const f = await setup();
   f.worker.post("/manager", (_req, res) =>
@@ -412,12 +469,27 @@ it("manager routing and specialist execution require separate approvals and pres
   expect(f.workerPrompt).not.toContain("execute only after owner approval");
 });
 
-it.each(["before-tools", "after-tools"] as const)(
-  "handles a cloud usage limit %s under the original approval",
-  async (limit) => {
+it.each([
+  ["before-tools", false],
+  ["after-tools", false],
+  ["before-tools", true],
+  ["after-tools", true],
+] as const)(
+  "handles a cloud usage limit %s (continue locally: %s)",
+  async (limit, optIn) => {
     const f = await setup(limit);
     f.connect();
     await f.post("/codex/config", { enabled: true });
+    // Continuing on the local model is off until the owner turns it on.
+    expect(await (await fetch(f.url + "/api/automation")).json()).toMatchObject(
+      {
+        localFallback: false,
+      },
+    );
+    if (optIn)
+      expect(
+        (await f.post("/automation", { localFallback: true })).status,
+      ).toBe(200);
     const created = await f.post("/org/tasks", {
       projectId: "workspace",
       departmentId: "studio",
@@ -442,22 +514,28 @@ it.each(["before-tools", "after-tools"] as const)(
     )
       await new Promise((r) => setTimeout(r, 20));
     const task = f.store.task(id);
-    if (limit === "before-tools") {
-      expect(task).toMatchObject({
-        state: "completed",
-        provider: "local",
-        model: config.opencodeModel,
-        sessionId: "ses_fixture",
-      });
-      expect(task.localFallbackRunId).toBeTruthy();
-      expect(f.starts).toBe(2);
-    } else {
+    if (!optIn) {
       expect(task).toMatchObject({
         state: "failed",
         provider: "cloud",
-        error: expect.stringContaining("partial run"),
+        error: expect.stringContaining(
+          limit === "after-tools" ? "partial run" : "Retry in Local",
+        ),
       });
+      expect(task.error).toContain("Continue on the local model");
       expect(f.starts).toBe(1);
+      return;
     }
+    expect(task).toMatchObject({
+      state: "completed",
+      provider: "local",
+      model: config.opencodeModel,
+      sessionId: "ses_fixture",
+    });
+    expect(task.localFallbackRunId).toBeTruthy();
+    expect(f.starts).toBe(2);
+    // A run that had already started work is told to continue from the files.
+    expect(!!task.resumedAfterCloudLimit).toBe(limit === "after-tools");
+    expect(f.workerPrompt!.includes("CONTINUE:")).toBe(limit === "after-tools");
   },
 );

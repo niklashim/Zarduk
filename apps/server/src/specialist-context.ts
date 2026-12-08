@@ -25,11 +25,15 @@ export function reviewedTaskPrompt(
   ].join("\n\n");
 }
 
+const CONTINUE_NOTE =
+  "\n\nCONTINUE: An earlier run of this task stopped partway. Look at the current state of the files first, keep the work that is already done, and finish what remains.";
+
 export function executionTaskPrompt(task: Task) {
   // Re-render older saved plans too, without changing their history or scope.
-  const prompt = task.intake?.plan
-    ? reviewedTaskPrompt(task.intake.originalPrompt, task.intake.plan)
-    : task.prompt;
+  const prompt =
+    (task.intake?.plan
+      ? reviewedTaskPrompt(task.intake.originalPrompt, task.intake.plan)
+      : task.prompt) + (task.resumedAfterCloudLimit ? CONTINUE_NOTE : "");
   if (
     task.assignment?.readOnly !== false ||
     task.assignment.permissions.tools !== "project"
@@ -52,6 +56,13 @@ export function fitProfile(markdown: string, limit: number) {
 }
 
 const ROLE_PROFILE = "## Your role profile\n";
+/** The same instructions with another role profile (guidance and skills kept). */
+export function withRoleProfile(instructions: string, profile: string) {
+  const at = instructions.lastIndexOf(ROLE_PROFILE);
+  return at < 0
+    ? instructions
+    : instructions.slice(0, at + ROLE_PROFILE.length) + profile;
+}
 /**
  * Local models: keep the role profile to about 15% of the context window
  * (≈4 chars/token): ~2.5K tokens at 16K, ~4.9K at 32K. OpenCode's own prompt
@@ -65,4 +76,29 @@ export function fitRoleProfile(instructions: string, contextTokens: number) {
   if (at < 0) return fitProfile(instructions, limit * 2);
   const head = instructions.slice(0, at + ROLE_PROFILE.length);
   return head + fitProfile(instructions.slice(at + ROLE_PROFILE.length), limit);
+}
+
+/**
+ * Keep the newest chat messages that fit `budget` characters. A local manager
+ * call that outgrows the pinned context window makes Ollama reload the model
+ * at a larger one (and again for the next task), and hosted calls pay for
+ * every character, so old turns are dropped instead.
+ */
+export function fitHistory<T extends { content: string }>(
+  history: T[],
+  budget: number,
+): T[] {
+  const kept: T[] = [];
+  let left = budget;
+  for (const message of [...history].reverse()) {
+    if (message.content.length > left) {
+      // Keep the start and end of the most recent turn rather than nothing.
+      if (!kept.length && left > 400)
+        kept.push({ ...message, content: excerpt(message.content, left)! });
+      break;
+    }
+    left -= message.content.length;
+    kept.push(message);
+  }
+  return kept.reverse();
 }

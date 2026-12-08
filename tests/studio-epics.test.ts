@@ -743,3 +743,60 @@ it("retries a stopped stage with the same brief and specialist, without a new ma
     expect((await post(decision, { action: "retry" })).status).toBe(409);
   });
 });
+
+it("keeps an epic going when a small model miscounts the stage or omits the outline", async () => {
+  await fixture(async ({ submit, store, nextDecision }) => {
+    const child = (epic: Task) =>
+      store.tasks().find((t) => t.epicId === epic.id);
+    const assigned = async (epic: Task) => {
+      await expect
+        .poll(() => child(epic)?.state, { timeout: 5000 })
+        .toBe("awaiting_approval");
+      return { epic: store.task(epic.id), task: child(epic)! };
+    };
+    // Counted from one: stage 1 of a one-stage outline.
+    nextDecision({
+      action: "assign",
+      summary: "One stage.",
+      outline: ["Create the shader"],
+      task: {
+        title: "Create boss shader",
+        agentId: "studio_engineer",
+        stage: 1,
+        prompt: "Create the boss shader.",
+        provider: "local",
+      },
+    });
+    const counted = await assigned(await submit());
+    expect(counted.epic.epic).toMatchObject({
+      phase: "working",
+      outline: ["Create the shader"],
+    });
+    expect(counted.task.epicStage).toBe(0);
+    expect(
+      store
+        .events(0, counted.epic.id)
+        .some((e) => e.kind === "epic.stage_corrected"),
+    ).toBe(true);
+  });
+  await fixture(async ({ submit, store, nextDecision }) => {
+    // No outline at all: the assigned subtask becomes the only stage.
+    nextDecision({
+      action: "assign",
+      summary: "Just do it.",
+      task: {
+        title: "Create boss shader",
+        agentId: "studio_engineer",
+        stage: 0,
+        prompt: "Create the boss shader.",
+        provider: "local",
+      },
+    });
+    const epic = await submit();
+    await expect
+      .poll(() => store.task(epic.id).epic?.phase, { timeout: 5000 })
+      .toBe("working");
+    expect(store.task(epic.id).epic?.outline).toEqual(["Create boss shader"]);
+    expect(store.tasks().find((t) => t.epicId === epic.id)?.epicStage).toBe(0);
+  });
+});

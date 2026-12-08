@@ -780,9 +780,15 @@ ${followUp ? "Use the current eligible specialist roster below." : "Room agent p
     const decision = managerDecision.parse(answer.decision);
     if (containsSecrets(JSON.stringify(decision)))
       fail("Manager decision contained secret-like material");
+    // Small local models sometimes leave the outline out of their first
+    // plan. One assigned subtask is then a one-stage epic.
     const outline = task.epic.outline.length
       ? task.epic.outline
-      : decision.outline || [];
+      : decision.outline?.length
+        ? decision.outline
+        : decision.task
+          ? [decision.task.title]
+          : [];
     const status = {
       outline,
       summary: decision.summary,
@@ -832,8 +838,19 @@ ${followUp ? "Use the current eligible specialist roster below." : "Room agent p
     }
     const step = decision.task;
     if (!step) fail("The manager did not provide a subtask", 409);
-    if (!outline[step.stage])
-      fail("The manager selected a stage outside this epic’s outline", 409);
+    // The stage is a zero-based position in the outline. Models often count
+    // from one, or name a stage past the end; rather than stop the epic, use
+    // the next stage that has no completed work and say so in the log.
+    let stage = step.stage;
+    if (!outline[stage]) {
+      const next = outline.findIndex((_, index) => !completedStages.has(index));
+      stage = next >= 0 ? next : outline.length - 1;
+      this.store.event(
+        task.id,
+        "epic.stage_corrected",
+        `The Project Manager named stage ${step.stage + 1}, but this epic's outline has ${outline.length} stage${outline.length === 1 ? "" : "s"}. Zarduk used the next unfinished stage instead: “${outline[stage]}”.`,
+      );
+    }
     if (!specialists.some((agent) => agent.id === step.agentId))
       fail(
         "The manager selected a specialist outside the eligible room roster",
@@ -884,12 +901,7 @@ ${followUp ? "Use the current eligible specialist roster below." : "Room agent p
       executionMode: task.epic.localAfterQuota ? "local" : task.executionMode,
     };
     this.store.transaction(() => {
-      const child = this.intake.queueEpicTask(
-        task,
-        step.title,
-        step.stage,
-        routing,
-      );
+      const child = this.intake.queueEpicTask(task, step.title, stage, routing);
       this.update(
         task,
         { ...status, ...consumed, phase: "working", activeTaskId: child.id },

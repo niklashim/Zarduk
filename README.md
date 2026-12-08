@@ -295,9 +295,30 @@ a QA handoff when an eligible reviewer is in the room.
 </details>
 
 <details>
+<summary>Git history</summary>
+
+![History page with a commit graph of branches and merges, task chips on the commits an agent made, and the diff of the selected commit](docs/screenshots/history.png)
+
+</details>
+
+<details>
+<summary>Files & Editor: the README, rendered</summary>
+
+![Files & Editor showing the project's folder tree and its README rendered with a Mermaid architecture diagram and a table](docs/screenshots/files.png)
+
+</details>
+
+<details>
+<summary>Files & Editor: the code editor</summary>
+
+![Files & Editor with a TypeScript file open in the editor with syntax highlighting and line numbers](docs/screenshots/editor.png)
+
+</details>
+
+<details>
 <summary>Execution logs</summary>
 
-![Logs page showing task events for the demo room](docs/screenshots/logs.png)
+![Logs page with filters for agent, task, type and time, and each event showing its agent and task](docs/screenshots/logs.png)
 
 </details>
 

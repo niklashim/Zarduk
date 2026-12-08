@@ -20,21 +20,124 @@ dashboard, the pixel office, or Room Chat.
 
 ## Quick start
 
-You’ll need Docker Desktop, Node.js 24 or newer, Git, and Ollama running on your
-host with a tool-capable model installed. The default model is `qwen3.5:4b`.
-If you are starting with an empty Ollama installation, run `ollama pull qwen3.5:4b` on the host. You can choose another installed model in the header.
+Zarduk runs in Docker; the local model runs in Ollama on your computer. Setup
+takes about ten minutes, most of it the model download and the first build.
 
-Clone the repository or extract a source archive, then run this from its root. Docker installs the application dependencies during the build.
+### 1. Install the prerequisites
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker
+  Engine with Compose on Linux), running.
+- [Node.js](https://nodejs.org/) 24 or newer and Git.
+- [Ollama](https://ollama.com/download), running. Check it with
+  `curl http://127.0.0.1:11434/api/version`.
+
+### 2. Get the code
 
 ```sh
-npm run doctor      # optional: check your hardware and Ollama, recommend a model
+git clone <repository-url> zarduk
+cd zarduk
+```
+
+A source archive works too. You don't need `npm install`: Docker installs the
+application's dependencies during the build.
+
+### 3. Pull a model
+
+Local tasks need a model that supports tool calls. The default is
+`qwen3.5:4b`, which suits most laptops:
+
+```sh
+ollama pull qwen3.5:4b
+```
+
+On a computer with more memory you can also pull a larger tool-capable model.
+The doctor in the next step tells you which of your installed models fit, and
+picks the largest one that does.
+
+### 4. Size it to this computer with the doctor
+
+```sh
+npm run doctor                 # look only: hardware, installed models, recommendation
+npm run doctor -- --apply      # measure speed and write the settings to .env
+```
+
+The doctor reads your RAM and GPU, works out how much memory Ollama can use,
+and recommends a model, a context window, an output limit and timeouts. It
+only chooses among models you have pulled; it never downloads one. With
+`--apply` it runs one test request to measure speed, creates the
+context-pinned variant of the model, and writes `OLLAMA_MODEL`,
+`OPENCODE_MODEL`, `CODING_CONTEXT`, `CODING_OUTPUT`, `LOCAL_MEMORY_BUDGET_GB`
+and the two timeouts to `.env` (created from `.env.example` if you have none).
+
+What its messages mean:
+
+- **"is not installed in Ollama"**: pull that model (step 3), or pull another
+  and run the doctor again.
+- **"No installed tool-capable model fits"**: pull a smaller model, such as
+  `qwen3.5:4b`.
+- **"No supported GPU detected"**: tasks run on the CPU and take several
+  minutes each; stay with a 4B model or smaller.
+- **"Only N% of the model is on the GPU"**: the model is too large for the
+  context chosen; pick a smaller model.
+
+This step is optional. Without it Zarduk uses `qwen3.5:4b` with a 16K context
+and default timeouts, and still pins the context window itself. See
+[Size the local model to your computer](#size-the-local-model-to-your-computer)
+for the details.
+
+### 5. Start Zarduk
+
+```sh
 npm run docker:up
 ```
 
-Open **http://127.0.0.1:4310**. Startup prepares `workspace/`, initializes its
-Git working tree if needed, and builds and starts the Studio and OpenCode
-containers. The Studio interface is available on loopback. The default
-workspace and its guidance files are created only where they’re missing.
+This prepares `workspace/` (a default project folder with its own Git
+repository, a starter `AGENTS.md` and a `.gitignore`, each created only if
+missing), then builds and starts the Studio and OpenCode worker containers.
+The first build takes a few minutes. Run the same command again after changing
+`.env` or updating the code. `npm run docker:down` stops everything and keeps
+your data.
+
+### 6. Open it and check the connection
+
+Open **http://127.0.0.1:4310**. The header should show a green dot next to
+your model and next to OpenCode. **Settings & Connectors → Local LLM** shows
+the context window tasks really get and whether the model fits on the GPU. If
+Ollama shows as offline or the model as missing, see
+[Development and troubleshooting](#development-and-troubleshooting).
+
+### 7. First run
+
+1. Keep the header on **Local**. In **Studio**, the quick guide adds a
+   Developer and a QA Tester next to the Project Manager.
+2. Open **Settings & Connectors → Project guidance** and choose **Draft from
+   project files** to give the agents a starter `AGENTS.md`, then save it.
+3. Under **Settings → Working without you**, decide what happens to finished
+   work: commit it, hold it for your review, or leave it uncommitted. The
+   default commits each finished task's files to the checked-out branch.
+4. In **Studio**, type a small request in **Quick task**, such as “Add a
+   CONTRIBUTING.md that explains how to run the tests”, open it under **Tasks**,
+   review the assignment and choose **Approve, checkpoint & run locally**.
+5. Follow it in **Tasks** or **Logs**, read the result in **Files & Editor**,
+   and see the commit in **History**.
+
+To work on your own project instead of `workspace/`, use **Open project
+folder…** in the workspace dropdown (see below).
+
+### 8. Optional: Cloud models and notifications
+
+- **Codex (ChatGPT subscription):** **Settings & Connectors → Codex**, sign
+  in, then **Enable approved Codex tasks**. Switch the header to **Cloud** to
+  use it.
+- **Claude:** **Settings & Connectors → Claude → Sign in with Claude**, for
+  drafting task briefs.
+- **Slack or Teams:** **Settings & Connectors → Settings → Slack and Teams**,
+  to get a message when work finishes or waits for you.
+
+Details are under [Configure model providers](#configure-model-providers) and
+[Settings](#settings).
+
+### Notes for specific setups
 
 On Linux with Docker Engine, Ollama must listen on an address the containers
 can reach: start it with `OLLAMA_HOST=0.0.0.0` (and keep port 11434 closed to

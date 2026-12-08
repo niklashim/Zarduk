@@ -602,12 +602,22 @@ export class StudioEpics {
     const activeTask = epic.epic.activeTaskId
       ? this.store.task(epic.epic.activeTaskId)
       : undefined;
-    if (
-      !isEpicAvailableForChatAssignment(epic, activeTask) ||
-      !epic.epic.outline[stage]
-    )
+    // Say which of the reasons applies, and what the owner can do about it.
+    if (!epic.epic.outline.length)
       fail(
-        "The epic must have an available stage and be waiting for owner input",
+        "This epic has no plan yet, because the Project Manager's first plan did not go through. Open the epic and choose Resume epic to plan it again; work can be assigned once it has stages.",
+        409,
+      );
+    if (!isEpicAvailableForChatAssignment(epic, activeTask))
+      fail(
+        activeTask && !terminal.has(activeTask.state)
+          ? "This epic already has a stage in progress. Wait for it to finish, then ask again."
+          : "This epic is not waiting for you right now. Work can be added while it is paused or ready for your review.",
+        409,
+      );
+    if (!epic.epic.outline[stage])
+      fail(
+        `This epic has ${epic.epic.outline.length} stage${epic.epic.outline.length === 1 ? "" : "s"}, and the Project Manager picked one that isn't among them. Ask again and name the stage.`,
         409,
       );
     this.checkWorkspace(epic.departmentId!, epic.projectId);

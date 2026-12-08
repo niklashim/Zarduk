@@ -34,7 +34,7 @@ takes about ten minutes, most of it the model download and the first build.
 ### 2. Get the code
 
 ```sh
-git clone <repository-url> zarduk
+git clone https://github.com/niklashim/Zarduk.git zarduk
 cd zarduk
 ```
 

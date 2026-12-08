@@ -1,5 +1,6 @@
-import { managerProfiles } from "./manager-profiles.js";
+import { managerProfiles, resolveAgent } from "./manager-profiles.js";
 import { managerFetch } from "./opencode-v2.js";
+import { parseModelJson } from "./model-answers.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { config } from "./config.js";
@@ -151,15 +152,32 @@ export async function classify(
         agentId: z.string(),
         reason: z.string().min(1).max(2000),
       })
-      .strict()
-      .parse(JSON.parse(text));
+      .parse(
+        (() => {
+          // Hosted managers are not held to the reply format: accept
+          // "local"/"cloud" in any case and a reason that runs long.
+          const raw = parseModelJson(text) as Record<string, unknown>;
+          return {
+            provider: /cloud/i.test(String(raw?.provider)) ? "CLOUD" : "LOCAL",
+            agentId: String(raw?.agentId ?? raw?.agent ?? ""),
+            reason:
+              String(raw?.reason ?? "")
+                .trim()
+                .slice(0, 2000) || "No reason given.",
+          };
+        })(),
+      );
     if (
       !eligible.some((a) => a.id === answer.agentId) &&
       legacyDevMap[answer.agentId]
     )
       answer.agentId = canonicalDev(answer.agentId);
-    if (!eligible.some((a) => a.id === answer.agentId))
-      throw new Error("Manager selected an unknown specialist");
+    const chosen = resolveAgent(answer.agentId, eligible);
+    if (!chosen)
+      throw new Error(
+        `The Project Manager named “${answer.agentId.slice(0, 60)}”, which is not one of the available agents (${eligible.map((a) => a.name || a.id).join(", ")}). Try again.`,
+      );
+    answer.agentId = chosen.id;
     const modelProvider = answer.provider === "LOCAL" ? "local" : "cloud";
     const decision = enforceRoute(modelProvider, prompt);
     return {

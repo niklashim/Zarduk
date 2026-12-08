@@ -61,3 +61,61 @@ export function managerProfiles(agents: AgentDefinition[]) {
       .join("\n"),
   );
 }
+
+type Candidate = { id: string; name?: string };
+const plain = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/**
+ * The agent a manager's answer refers to, among the ones it was offered.
+ * Managers are asked for an exact ID, and local models are held to the list
+ * by the reply format, but hosted models and small models still answer with
+ * a name ("Developer") or a near-miss of the ID. Accept those when they point
+ * at exactly one agent; return undefined when they don't.
+ */
+export function resolveAgent<T extends Candidate>(
+  answer: string,
+  candidates: T[],
+): T | undefined {
+  const exact = candidates.find((agent) => agent.id === answer);
+  if (exact) return exact;
+  const wanted = plain(answer);
+  if (!wanted) return undefined;
+  for (const same of [
+    (agent: T) => plain(agent.id) === wanted,
+    (agent: T) => !!agent.name && plain(agent.name) === wanted,
+    // "the Frontend Developer agent", or an ID with something added.
+    (agent: T) =>
+      (!!agent.name && wanted.includes(plain(agent.name))) ||
+      wanted.includes(plain(agent.id)),
+  ]) {
+    const found = candidates.filter(same);
+    if (found.length === 1) return found[0];
+    if (found.length > 1) return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * A copy of a reply format in which the property at `path` may only be one of
+ * `values`. With Ollama's structured replies the model then cannot name an
+ * agent that is not in the room.
+ */
+export function restrictChoice(
+  format: Record<string, any>,
+  path: string[],
+  values: string[],
+) {
+  const copy = structuredClone(format);
+  let node: any = copy;
+  for (const key of path) {
+    // Nullable objects are written as anyOf [object, null].
+    node = node?.anyOf?.find((option: any) => option.properties) ?? node;
+    node = node?.properties?.[key];
+  }
+  if (node && values.length) node.enum = values;
+  return copy;
+}

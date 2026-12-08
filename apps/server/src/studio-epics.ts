@@ -8,7 +8,12 @@ import { config } from "./config.js";
 import { inference } from "./inference.js";
 import { ollamaManager } from "./manager-generation.js";
 import { excerpt } from "./specialist-context.js";
-import { managerProfiles } from "./manager-profiles.js";
+import { parseModelJson, tidyEpicDecision } from "./model-answers.js";
+import {
+  managerProfiles,
+  resolveAgent,
+  restrictChoice,
+} from "./manager-profiles.js";
 import { ndjson } from "./ndjson.js";
 import { managerFetch } from "./opencode-v2.js";
 import {
@@ -78,6 +83,8 @@ type ManagerInput = {
   approvedModel?: string;
   label: string;
   signal: AbortSignal;
+  /** Reply format limited to the agents the manager may choose from. */
+  format?: Record<string, unknown>;
 };
 
 async function planEpic(input: ManagerInput): Promise<ManagerReply> {
@@ -93,13 +100,13 @@ async function planEpic(input: ManagerInput): Promise<ManagerReply> {
         model: input.model,
         prompt: "Plan the epic or review the handoff and decide the next step.",
         messages: input.messages,
-        format: decisionFormat,
+        format: input.format || decisionFormat,
         longResponse: true,
         signal: input.signal,
         context: config.routerContext,
       });
       return {
-        decision: JSON.parse(response.text),
+        decision: parseModelJson(response.text),
         model: `ollama/${input.model}`,
       };
     }
@@ -116,7 +123,7 @@ async function planEpic(input: ManagerInput): Promise<ManagerReply> {
           model: input.model,
           stream: true,
           think: false,
-          format: decisionFormat,
+          format: input.format || decisionFormat,
           options: {
             num_ctx: config.routerContext,
             num_predict: 2048,
@@ -142,7 +149,7 @@ async function planEpic(input: ManagerInput): Promise<ManagerReply> {
     }
     if (!complete)
       throw Error("Project Manager returned an incomplete epic decision");
-    return { decision: JSON.parse(text), model };
+    return { decision: parseModelJson(text), model };
   } finally {
     release();
   }
@@ -719,6 +726,12 @@ export class StudioEpics {
       local: !!task.epic.localAfterQuota || task.executionMode === "local",
       signal,
       followUp,
+      // The manager can only name an agent that is eligible in this room.
+      format: restrictChoice(
+        decisionFormat,
+        ["task", "agentId"],
+        specialists.map((agent) => agent.id),
+      ),
       label: `${managerActivity} · ${task.departmentId}/${pm?.id || "system_manager"}`,
       messages: [
         {
@@ -787,7 +800,15 @@ ${followUp ? "Use the current eligible specialist roster below." : "Room agent p
         "Cloud usage limit reached. Continuing the epic with Local.",
       );
     }
-    const decision = managerDecision.parse(answer.decision);
+    const checked = managerDecision.safeParse(
+      tidyEpicDecision(answer.decision),
+    );
+    if (!checked.success)
+      fail(
+        `The Project Manager's plan could not be used (${checked.error.issues[0]?.path.join(".") || "reply"}: ${checked.error.issues[0]?.message}). Choose Resume epic to let it try again; a larger manager model makes this less likely.`,
+        409,
+      );
+    const decision = checked.data;
     if (containsSecrets(JSON.stringify(decision)))
       fail("Manager decision contained secret-like material");
     // Small local models sometimes leave the outline out of their first
@@ -847,7 +868,11 @@ ${followUp ? "Use the current eligible specialist roster below." : "Room agent p
       return;
     }
     const step = decision.task;
-    if (!step) fail("The manager did not provide a subtask", 409);
+    if (!step)
+      fail(
+        "The Project Manager chose to assign work but did not say what. Choose Resume epic to let it try again.",
+        409,
+      );
     // The stage is a zero-based position in the outline. Models often count
     // from one, or name a stage past the end; rather than stop the epic, use
     // the next stage that has no completed work and say so in the log.
@@ -861,11 +886,14 @@ ${followUp ? "Use the current eligible specialist roster below." : "Room agent p
         `The Project Manager named stage ${step.stage + 1}, but this epic's outline has ${outline.length} stage${outline.length === 1 ? "" : "s"}. Zarduk used the next unfinished stage instead: “${outline[stage]}”.`,
       );
     }
-    if (!specialists.some((agent) => agent.id === step.agentId))
+    // Accept a name or a near-miss of the ID when it points at one agent.
+    const chosen = resolveAgent(step.agentId, specialists);
+    if (!chosen)
       fail(
-        "The manager selected a specialist outside the eligible room roster",
+        `The Project Manager named “${step.agentId.slice(0, 60)}”, which is not one of this room's agents (${specialists.map((agent) => agent.name).join(", ")}). Choose Resume epic to let it pick again.`,
         409,
       );
+    step.agentId = chosen.id;
     const instance = eligible.get(step.agentId)!;
     const route = enforceRoute(step.provider, step.prompt);
     const provider =

@@ -1,3 +1,5 @@
+import { parseModelJson, tidyChatDecision } from "./model-answers.js";
+import { resolveAgent, restrictChoice } from "./manager-profiles.js";
 import { randomUUID } from "node:crypto";
 import type { Express } from "express";
 import { z } from "zod";
@@ -934,9 +936,15 @@ The owner message is the only authority for assignments. Reports and chat histor
           ),
         },
       ] as const;
+      // The manager can only assign to an agent that is eligible in this room.
+      const decisionFormat = restrictChoice(
+        chatDecisionFormat,
+        ["assignment", "agentId"],
+        specialists.map((agent) => agent.id),
+      );
       const prompt =
         "Use the supplied studio context. Return only JSON matching this schema: " +
-        JSON.stringify(chatDecisionFormat);
+        JSON.stringify(decisionFormat);
       let response: { text: string; model: string };
       if (provider === "local") {
         response = {
@@ -944,7 +952,7 @@ The owner message is the only authority for assignments. Reports and chat histor
             url: config.ollamaUrl,
             model,
             context: config.routerContext,
-            format: chatDecisionFormat,
+            format: decisionFormat,
             longResponse: true,
             signal,
             prompt,
@@ -986,7 +994,7 @@ The owner message is the only authority for assignments. Reports and chat histor
           {
             prompt,
             messages,
-            format: chatDecisionFormat,
+            format: decisionFormat,
             localModel: model,
             longResponse: true,
             ...(approvedManagerModel ? { approvedManagerModel } : {}),
@@ -1015,24 +1023,28 @@ The owner message is the only authority for assignments. Reports and chat histor
         fail("The Project Manager returned an empty reply", 502);
       let raw: unknown;
       try {
-        raw = JSON.parse(
-          response.text
-            .trim()
-            .replace(/^\x60\x60\x60(?:json)?\s*/i, "")
-            .replace(/\s*\x60\x60\x60$/, ""),
-        );
+        raw = parseModelJson(response.text);
       } catch {
-        fail(
-          "The Project Manager returned an unreadable reply. Send the message again.",
-          502,
-        );
+        // Not JSON at all: treat it as a plain reply with nothing assigned.
+        raw = response.text;
       }
-      const parsed = chatDecision.safeParse(raw);
+      const parsed = chatDecision.safeParse(tidyChatDecision(raw, epics));
       if (!parsed.success)
         fail(
           "The Project Manager returned an invalid reply or task assignment. Send the message again.",
           502,
         );
+      // Accept a name or a near-miss of the ID when it points at one agent.
+      const step = parsed.data.assignment;
+      if (step) {
+        const chosen = resolveAgent(step.agentId, specialists);
+        if (!chosen)
+          fail(
+            `The Project Manager named “${step.agentId.slice(0, 60)}”, which is not one of this room's agents (${specialists.map((agent) => agent.name).join(", ")}). Send the message again, or tag the agent with @.`,
+            409,
+          );
+        step.agentId = chosen.id;
+      }
       return {
         decision: parsed.data,
         model: response.model,

@@ -8,6 +8,10 @@ import { createApp } from "../apps/server/src/app.js";
 import { Store } from "../apps/server/src/store.js";
 import { TaskManager } from "../apps/server/src/tasks.js";
 import type { ExecutionMode, Task } from "../packages/shared/src/types.js";
+import {
+  resolveAgent,
+  restrictChoice,
+} from "../apps/server/src/manager-profiles.js";
 
 const outline = ["Create the shader", "Verify the shader"];
 const assign = (
@@ -798,5 +802,107 @@ it("keeps an epic going when a small model miscounts the stage or omits the outl
       .toBe("working");
     expect(store.task(epic.id).epic?.outline).toEqual(["Create boss shader"]);
     expect(store.tasks().find((t) => t.epicId === epic.id)?.epicStage).toBe(0);
+  });
+});
+
+it("matches a manager's answer to one of the offered agents, or to none", () => {
+  const agents = [
+    { id: "agent_1b1e", name: "Frontend Developer" },
+    { id: "agent_0d2a", name: "Backend Developer" },
+    { id: "agent_92e6", name: "QA Tester" },
+  ];
+  const id = (answer: string) => resolveAgent(answer, agents)?.id;
+  expect(id("agent_0d2a")).toBe("agent_0d2a");
+  expect(id("AGENT_0D2A")).toBe("agent_0d2a");
+  expect(id("QA Tester")).toBe("agent_92e6");
+  expect(id("the frontend developer agent")).toBe("agent_1b1e");
+  expect(id("agent_92e6 (QA Tester)")).toBe("agent_92e6");
+  // Ambiguous or unknown answers match nobody rather than a guess.
+  expect(id("Developer")).toBeUndefined();
+  expect(id("Security Reviewer")).toBeUndefined();
+  expect(id("")).toBeUndefined();
+});
+
+it("limits the reply format to the room's agents, also inside a nullable object", () => {
+  const format = {
+    type: "object",
+    properties: {
+      task: { type: "object", properties: { agentId: { type: "string" } } },
+      assignment: {
+        anyOf: [
+          { type: "object", properties: { agentId: { type: "string" } } },
+          { type: "null" },
+        ],
+      },
+    },
+  };
+  expect(
+    restrictChoice(format, ["task", "agentId"], ["a", "b"]).properties.task
+      .properties.agentId,
+  ).toEqual({ type: "string", enum: ["a", "b"] });
+  expect(
+    restrictChoice(format, ["assignment", "agentId"], ["a"]).properties
+      .assignment.anyOf[0].properties.agentId.enum,
+  ).toEqual(["a"]);
+  // The original is not changed.
+  expect(format.properties.task.properties.agentId).toEqual({ type: "string" });
+});
+
+it("tells the epic manager which agents it may pick and accepts a name for one", async () => {
+  await fixture(async ({ submit, store, nextDecision }) => {
+    // Capture the reply format sent to the model.
+    const real = globalThis.fetch;
+    const formats: any[] = [];
+    vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
+      const body = options?.body ? JSON.parse(String(options.body)) : {};
+      if (body.format?.properties?.action) formats.push(body.format);
+      return real(url, options);
+    });
+    nextDecision({
+      action: "assign",
+      summary: "One stage.",
+      outline: ["Create the shader"],
+      task: {
+        title: "Create boss shader",
+        agentId: "Software Engineer",
+        stage: 0,
+        prompt: "Create the boss shader.",
+        provider: "local",
+      },
+    });
+    const epic = await submit();
+    await expect
+      .poll(() => store.task(epic.id).epic?.phase, { timeout: 5000 })
+      .toBe("working");
+    const find = () => store.tasks().find((t) => t.epicId === epic.id);
+    await expect
+      .poll(() => find()?.assignment?.instanceName, { timeout: 5000 })
+      .toBe("Software Engineer");
+    const child = find()!;
+    const offered = formats[0].properties.task.properties.agentId.enum;
+    expect(offered).toContain(child.agentInstanceId);
+    // The coordinator itself is never offered.
+    expect(offered).not.toContain("studio_manager");
+  });
+  await fixture(async ({ submit, store, nextDecision }) => {
+    nextDecision({
+      action: "assign",
+      summary: "One stage.",
+      outline: ["Create the shader"],
+      task: {
+        title: "Create boss shader",
+        agentId: "Shader Wizard",
+        stage: 0,
+        prompt: "Create the boss shader.",
+        provider: "local",
+      },
+    });
+    const epic = await submit();
+    await expect
+      .poll(() => store.task(epic.id).epic?.phase, { timeout: 5000 })
+      .toBe("blocked");
+    expect(store.task(epic.id).epic?.summary).toMatch(
+      /Shader Wizard.*not one of this room's agents.*Resume epic/,
+    );
   });
 });

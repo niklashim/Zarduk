@@ -7,6 +7,7 @@ import { z } from "zod";
 import { config } from "./config.js";
 import { inference } from "./inference.js";
 import { ollamaManager } from "./manager-generation.js";
+import { parseModelJson, tidyPlan } from "./model-answers.js";
 import {
   assignment,
   agentInstance,
@@ -736,7 +737,7 @@ export class StudioIntake {
         });
         try {
           result = {
-            plan: JSON.parse(response.text),
+            plan: parseModelJson(response.text),
             model: `ollama/${model}`,
             usage: response.usage,
           };
@@ -748,7 +749,7 @@ export class StudioIntake {
       release();
     }
     if (signal.aborted || this.store.task(id).state !== "draft") return;
-    const checked = planSchema.safeParse(result.plan);
+    const checked = planSchema.safeParse(tidyPlan(result.plan));
     if (!checked.success)
       fail(
         `Ollama returned an invalid specialist plan. ${checked.error.issues[0]?.message}`,

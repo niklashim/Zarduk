@@ -100,14 +100,23 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
         context.question === "Great, task him with that and have him start.";
       const invalidDelegate =
         context.question === "Assign that task outside the room.";
+      const designQuestion = context.question.includes("hero eyebrow");
+      if (designQuestion) {
+        expect(messages[0].content).toContain("You are UX Designer");
+        expect(context.tasks).toContainEqual(
+          expect.objectContaining({ title: "Improve the main screen" }),
+        );
+      }
       return Response.json({
         model: approvedManagerModel || "opencode/free-fixture",
         text: JSON.stringify({
-          reply: approvedManagerModel
-            ? "Codex replied after the specialist finished."
-            : messages[1].content.includes(hostedReview)
-              ? "The hosted evidence collector is still working."
-              : "The implementation run finished. QA is still pending.",
+          reply: designQuestion
+            ? "A hero eyebrow is the short label above the main headline."
+            : approvedManagerModel
+              ? "The specialist is still working."
+              : messages[1].content.includes(hostedReview)
+                ? "The hosted evidence collector is still working."
+                : "The implementation run finished. QA is still pending.",
           assignment:
             delegate || invalidDelegate
               ? {
@@ -447,6 +456,27 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
       (await feed(room)).filter((item) => item.id === `qa:${ux.id}`),
     ).toHaveLength(1);
 
+    const clarification = {
+      projectId: "workspace",
+      id: randomUUID(),
+      mentions: ["studio_ux"],
+      content: '@UX Designer what do you mean with "hero eyebrow"',
+    };
+    const taskCount = store.tasks().length;
+    expect((await post(room, clarification)).status).toBe(202);
+    await vi.waitFor(async () => {
+      const reply = (await feed(room)).find(
+        (item) => item.replyTo === clarification.id,
+      );
+      expect(reply).toMatchObject({
+        author: "UX Designer",
+        state: "posted",
+        content: "A hero eyebrow is the short label above the main headline.",
+      });
+      expect(reply?.taskId).toBeUndefined();
+    });
+    expect(store.tasks()).toHaveLength(taskCount);
+
     store.saveSetting("codex:enabled", true);
     store.saveSetting("scheduler:policy", { cloudTaskLimit: 1 });
     const running = store.create(
@@ -529,27 +559,23 @@ it("keeps epic answers and room messages scoped, dispatches mentions, and hands 
       id: randomUUID(),
       content: "Give me the QA findings.",
     };
-    expect((await post(room, codexQuestion)).status).toBe(202);
-    expect(
-      (await feed(room)).find((item) => item.replyTo === codexQuestion.id),
-    ).toMatchObject({
-      state: "queued",
-      managerProvider: "codex",
-    });
     expect(managerModels.every((model) => model === undefined)).toBe(true);
-    finishHostedRun?.();
-    await vi.waitFor(() =>
-      expect(store.task(running.id).state).toBe("completed"),
-    );
+    expect((await post(room, codexQuestion)).status).toBe(202);
     await vi.waitFor(async () => {
       expect(
         (await feed(room)).find((item) => item.replyTo === codexQuestion.id),
       ).toMatchObject({
         state: "posted",
+        managerProvider: "codex",
         model: "openai/gpt-6.2-sol",
-        content: "Codex replied after the specialist finished.",
+        content: "The specialist is still working.",
       });
     });
+    expect(store.task(running.id).state).toBe("running");
+    finishHostedRun?.();
+    await vi.waitFor(() =>
+      expect(store.task(running.id).state).toBe("completed"),
+    );
     const otherRoomAssignment = {
       ...roomQuestion,
       id: randomUUID(),

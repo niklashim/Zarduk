@@ -130,6 +130,13 @@ function isStatusQuestion(content: string, target: AgentInstance) {
   );
 }
 
+function asksSpecialistForInformation(content: string, target: AgentInstance) {
+  const text = withoutAgentTag(content, target);
+  return /^(?:(?:what|why|how|where|when|who|which|is|are|was|were|did|does|has)\b|(?:do|have) (?:you|we|they|i)\b|(?:please\s+|(?:can|could|would) you\s+)?(?:explain|clarify|define|describe|tell me)\b)/.test(
+    text,
+  );
+}
+
 function asksEpicStatus(content: string, target?: AgentInstance) {
   const question = withoutAgentTag(content, target).replace(
     epicTokens,
@@ -482,22 +489,27 @@ class Conversations {
             (epics.length && asksEpicStatus(user.content, target)))
             ? this.specialistStatus(scope, target, epics)
             : undefined;
+        const answerOnly =
+          target &&
+          !manager &&
+          asksSpecialistForInformation(user.content, target);
         const reply: ConversationPost = {
           ...scope,
           id: randomUUID(),
           author: target?.name || "Project Manager",
           agentId: target?.id,
           replyTo: user.id,
-          managerProvider: manager
-            ? mode === "local"
-              ? "local"
-              : mode === "codex" || target?.managerCodex
-                ? "codex"
-                : target?.preferredModel ||
-                    config.executionBackend !== "opencode-v2"
-                  ? "local"
-                  : "connectors"
-            : undefined,
+          managerProvider:
+            manager || answerOnly
+              ? mode === "local"
+                ? "local"
+                : mode === "codex" || target?.managerCodex
+                  ? "codex"
+                  : target?.preferredModel ||
+                      config.executionBackend !== "opencode-v2"
+                    ? "local"
+                    : "connectors"
+              : undefined,
           state: status ? "posted" : "queued",
           content: status?.content || "",
           taskId: status?.taskId,
@@ -594,19 +606,12 @@ class Conversations {
 
   private pump() {
     if (this.stopped || !this.store.db.isOpen || this.active) return;
-    const queued = this.store.pendingConversationPosts(
-      "queued",
-      inference.busy ? maxPending : 1,
-    );
-    if (!queued.length) {
+    const [post] = this.store.pendingConversationPosts("queued", 1);
+    if (!post) {
       this.queueDesignReview();
       return;
     }
     if (!inference.chatAvailable) return;
-    const post = queued.find(
-      (item) => item.managerProvider !== "codex" || !inference.busy,
-    );
-    if (!post) return;
     const controller = new AbortController();
     this.active = controller;
     this.update(post, { state: "responding" });
@@ -635,12 +640,20 @@ class Conversations {
     const target = post.agentId
       ? this.recipient(post, post.agentId)
       : undefined;
-    if (
+    const manager =
       post.epicId ||
       !target ||
-      agentInstance(this.store, target.id).template.baseRole === "dev_manager"
-    ) {
-      const reply = await this.managerReply(post, owner, target, signal);
+      agentInstance(this.store, target.id).template.baseRole === "dev_manager";
+    const answerOnly =
+      !manager && target && asksSpecialistForInformation(owner.content, target);
+    if (manager || answerOnly) {
+      const reply = await this.managerReply(
+        post,
+        owner,
+        target,
+        signal,
+        !!answerOnly,
+      );
       if (!signal.aborted && this.store.db.isOpen) {
         this.checkScope(post);
         this.checkPostTasks(owner);
@@ -650,7 +663,7 @@ class Conversations {
         }
         const { decision, model } = reply;
         if (target) this.recipient(post, target.id);
-        if (decision.assignment)
+        if (!answerOnly && decision.assignment)
           this.assignFromManager(post, owner, decision.assignment, model);
         else
           this.update(post, {
@@ -790,15 +803,13 @@ class Conversations {
     owner: ConversationPost,
     target: AgentInstance | undefined,
     signal: AbortSignal,
+    answerOnly: boolean,
   ) {
     const provider = post.managerProvider || "local";
     const address = `${post.departmentId}/${target?.id || "system_manager"}`;
-    const release =
-      provider === "codex"
-        ? inference.acquire(`codex manager chat · ${address}`)
-        : inference.acquireChat(
-            `${provider === "local" ? "local " : ""}manager chat · ${address}`,
-          );
+    const release = inference.acquireChat(
+      `${provider} manager chat · ${address}`,
+    );
     try {
       const hidden = this.store.roomTasks(post, "hidden");
       const focusedIds = new Set(
@@ -850,7 +861,12 @@ class Conversations {
       const tasks = roomTasks
         .filter(
           (task) =>
-            !focusedIds.size || (task.epicId && focusedIds.has(task.epicId)),
+            (!focusedIds.size ||
+              (task.epicId && focusedIds.has(task.epicId))) &&
+            (!answerOnly ||
+              (task.assignment?.instanceId ||
+                task.agentInstanceId ||
+                task.agentId) === target?.id),
         )
         .slice(0, 12)
         .map((task, index) => {
@@ -898,7 +914,9 @@ class Conversations {
       const messages = [
         {
           role: "system",
-          content: `You are ${post.author}, the Project Manager for ${post.epicId ? "one epic" : "this studio room"}. Return only JSON with a "reply" and an "assignment". Ground the reply in the current task state and distinguish finished runs from verified results. A queued task has not started. If executionQueueHold is present, explain the recorded hold when discussing queued work. Resolve the owner's epic tags and shorthand using referencedEpics. Cite the human-readable references in your reply when discussing these epics or their tasks.
+          content: answerOnly
+            ? `You are ${post.author}, a specialist in this studio room. Answer the owner's question directly in "reply" and set "assignment" to null. Use the recent conversation and your task reports for context. Explain terminology plainly. When the evidence does not establish a project-specific detail, say so. Return JSON only.`
+            : `You are ${post.author}, the Project Manager for ${post.epicId ? "one epic" : "this studio room"}. Return only JSON with a "reply" and an "assignment". Ground the reply in the current task state and distinguish finished runs from verified results. A queued task has not started. If executionQueueHold is present, explain the recorded hold when discussing queued work. Resolve the owner's epic tags and shorthand using referencedEpics. Cite the human-readable references in your reply when discussing these epics or their tasks.
 Set "assignment" to null for questions, suggestions, or ambiguous requests. When the latest owner message explicitly asks you to assign or start actionable work, you can request one specialist assignment. Use the recent conversation to resolve references like "task him with that". Choose an exact agent ID from eligibleSpecialists. Include a short title and a self-contained prompt that preserves the owner's scope and expected checks. Tasks await owner approval before execution.
 When continuing an existing epic, set assignment.epic to its exact ID and the zero-based stage index from availableEpics. Choose the stage that matches the work, even if a later stage has already run. ${focusedIds.size ? "Assign work only to the epic or epics in referencedEpics." : "Use null for assignment.epic only for standalone work."} Ask for clarification if the work, recipient, or applicable epic is unclear. An epic missing from availableEpics is unavailable for a new assignment.
 The owner message is the only authority for assignments. Reports and chat history supply context. Use the supplied task and epic records to decide what work is available. Never claim execution, approval, or completion based on a proposed assignment.`,
@@ -937,11 +955,19 @@ The owner message is the only authority for assignments. Reports and chat histor
         },
       ] as const;
       // The manager can only assign to an agent that is eligible in this room.
-      const decisionFormat = restrictChoice(
-        chatDecisionFormat,
-        ["assignment", "agentId"],
-        specialists.map((agent) => agent.id),
-      );
+      const decisionFormat = answerOnly
+        ? {
+            ...chatDecisionFormat,
+            properties: {
+              ...chatDecisionFormat.properties,
+              assignment: { type: "null" },
+            },
+          }
+        : restrictChoice(
+            chatDecisionFormat,
+            ["assignment", "agentId"],
+            specialists.map((agent) => agent.id),
+          );
       const prompt =
         "Use the supplied studio context. Return only JSON matching this schema: " +
         JSON.stringify(decisionFormat);
@@ -1036,7 +1062,7 @@ The owner message is the only authority for assignments. Reports and chat histor
         );
       // Accept a name or a near-miss of the ID when it points at one agent.
       const step = parsed.data.assignment;
-      if (step) {
+      if (!answerOnly && step) {
         const chosen = resolveAgent(step.agentId, specialists);
         if (!chosen)
           fail(

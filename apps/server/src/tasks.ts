@@ -32,7 +32,7 @@ export class TaskManager {
   private checking = false;
   private wake?: ReturnType<typeof setTimeout>;
   private stopRecovery?: {
-    taskId: string;
+    taskId?: string;
     timer?: ReturnType<typeof setTimeout>;
   };
   constructor(
@@ -60,8 +60,30 @@ export class TaskManager {
     return response;
   }
   async recover() {
-    // Refuse to start if we cannot prove old worker runs have stopped.
-    await this.worker("/reset", { method: "POST" });
+    try {
+      await this.recoverWorker();
+    } catch (error) {
+      if (config.executionBackend !== "opencode-v2") throw error;
+      this.stopRecovery = {};
+      this.store.event(
+        null,
+        "queue.recovery_pending",
+        redactSecrets((error as Error).message),
+      );
+      this.waitForWorkerStop(this.stopRecovery);
+    }
+  }
+  private async recoverWorker() {
+    const response = await this.worker("/reset", {
+      method: "POST",
+      signal: AbortSignal.timeout(40000),
+    });
+    if (
+      config.executionBackend === "opencode-v2" &&
+      (await response.json()).stopped !== true
+    )
+      throw Error("Worker did not confirm the stop");
+    if (this.shuttingDown || !this.store.db.isOpen) return;
     if (
       config.executionBackend !== "opencode-v2" &&
       this.store
@@ -88,7 +110,7 @@ export class TaskManager {
           );
         }
       }
-    this.store.recover();
+    if (!this.shuttingDown && this.store.db.isOpen) this.store.recover();
   }
   pump() {
     if (
@@ -180,7 +202,8 @@ export class TaskManager {
     if (recovery.timer) return;
     recovery.timer = setTimeout(async () => {
       try {
-        await this.confirmWorkerStop(recovery.taskId);
+        if (recovery.taskId) await this.confirmWorkerStop(recovery.taskId);
+        else await this.recoverWorker();
       } catch {
         recovery.timer = undefined;
         if (!this.shuttingDown && this.store.db.isOpen)
@@ -194,7 +217,7 @@ export class TaskManager {
           this.store.patch(task.id, { queueReason: null });
       }
       this.store.event(
-        recovery.taskId,
+        recovery.taskId ?? null,
         "queue.recovered",
         "OpenCode confirmed the run stopped. The execution queue can resume.",
       );

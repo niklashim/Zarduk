@@ -1,5 +1,5 @@
 import { configureTestTeam } from "./fixtures/configured-team.js";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import express from "express";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -161,6 +161,48 @@ async function setup(limit?: "before-tools" | "after-tools") {
     },
   };
 }
+
+it("keeps Studio available while startup waits for OpenCode to confirm stop", async () => {
+  const previous = config.executionBackend;
+  config.executionBackend = "opencode-v2";
+  const store = new Store(":memory:");
+  const manager = new TaskManager(store);
+  const worker = vi.spyOn(manager, "worker");
+  worker.mockRejectedValueOnce(
+    Error("OpenCode stop unconfirmed; executor remains locked"),
+  );
+  worker.mockImplementation(async () => Response.json({ stopped: true }));
+  vi.useFakeTimers();
+  const task = store.create(
+    {
+      projectId: "workspace",
+      title: "Run interrupted by restart",
+      prompt: "Review the workspace.",
+      provider: "local",
+    },
+    "fixture",
+    "running",
+  );
+  try {
+    await manager.recover();
+    expect(manager.queueHold).toContain("Waiting for OpenCode");
+    expect(store.task(task.id).state).toBe("running");
+    manager.pump();
+    expect(worker).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(store.task(task.id).state).toBe("interrupted");
+    expect(manager.queueHold).toBeUndefined();
+    expect(worker.mock.calls.map(([endpoint]) => endpoint)).toEqual([
+      "/reset",
+      "/reset",
+    ]);
+  } finally {
+    await manager.shutdown();
+    store.close();
+    vi.useRealTimers();
+    config.executionBackend = previous;
+  }
+});
 
 it("OpenCode subscription requires its own connection and a fresh execution approval, including old manual handoffs", async () => {
   const f = await setup();
